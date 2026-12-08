@@ -1,7 +1,7 @@
-From ac00b9d085b0b3d67ff575cf4767b3889091715d Mon Sep 17 00:00:00 2001
+From 6842f3900b8e27a550bb63057b91e6f055b58e4b Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Wed, 13 May 2026 16:34:17 +0200
-Subject: [PATCH 26/26] arm64: dts: freescale: lx2162a-clearfog: update serdes
+Subject: [PATCH 26/30] arm64: dts: freescale: lx2162a-clearfog: update serdes
  block compatible
 
 NXP LX2160A and LX2160A share the same silicon but with subtle
@@ -38,5 +38,5 @@ index 99ee2b1c0f13..de22bea16d1b 100644
  };
  
 -- 
-2.51.0
+2.47.3
 

@@ -1,7 +1,7 @@
-From d5608d732091ccf7a5503a3d5016bf215a77d17d Mon Sep 17 00:00:00 2001
+From 78ad5392a5afdff45e4f820379aecb31c3f11762 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Sat, 9 May 2026 12:51:36 +0200
-Subject: [PATCH 03/26] arm64: dts: lx2162a-clearfog: cleanup superfluous
+Subject: [PATCH 03/30] arm64: dts: lx2162a-clearfog: cleanup superfluous
  status properties
 
 The SoC dtsi has always enabled serdes block 1, enabled dpmac and
@@ -113,5 +113,5 @@ index f95e9c19bfc7..6fd85a5cac94 100644
  	status = "okay";
  };
 -- 
-2.51.0
+2.47.3
 

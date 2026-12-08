@@ -1,7 +1,7 @@
-From 2edf2649307d207f6b288f7d0c27a9afc64d0de0 Mon Sep 17 00:00:00 2001
+From c888445b9933c5d400e11ff01ae4b7c6222e0982 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 29 Dec 2025 16:47:41 +0100
-Subject: [PATCH 10/26] arm64: dts: Add support for LX2160 Twins board in
+Subject: [PATCH 10/30] arm64: dts: Add support for LX2160 Twins board in
  single configuration
 
 Add support for the SolidRun LX2160A Twins board in its single cpu
@@ -874,5 +874,5 @@ index 000000000000..5cfae1bbaedc
 +	temperature = <105000>;
 +};
 -- 
-2.51.0
+2.47.3
 

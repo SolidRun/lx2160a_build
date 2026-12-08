@@ -1,7 +1,7 @@
-From 0bda16afe3fe862b502be24728be434a66ab55c4 Mon Sep 17 00:00:00 2001
+From bb277c2c117d10aa775943768aa01bd8c48c2b2c Mon Sep 17 00:00:00 2001
 From: Vladimir Oltean <vladimir.oltean@nxp.com>
 Date: Mon, 11 May 2026 18:00:21 +0300
-Subject: [PATCH 21/26] phy: lynx-28g: require an OF node to probe
+Subject: [PATCH 21/30] phy: lynx-28g: require an OF node to probe
 
 The driver will gain support for variants in an upcoming change, and
 will use of_device_get_match_data() to deduce the running variant from
@@ -48,5 +48,5 @@ index 4ec3fb7a0d69..6d0c395d20e5 100644
  		struct device_node *child;
  
 -- 
-2.51.0
+2.47.3
 

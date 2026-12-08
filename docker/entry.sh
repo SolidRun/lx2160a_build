@@ -22,6 +22,8 @@ eval set -- "${FLAGS_ARGV}"
 # create build-user and group if not root
 user=root
 if [ "x${FLAGS_uid}" != "x0" ]; then
+	# drop placeholder user from container image, recreate with requested ids
+	userdel -r build 2>/dev/null || true
 	groupadd -g ${FLAGS_gid} build 2>/dev/null || true
 	useradd -s /bin/bash -u ${FLAGS_uid} -g ${FLAGS_gid} -m -G sudo build
 	echo '%sudo ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers
@@ -32,8 +34,7 @@ fi
 sudo -u $user git config --global user.name "LX2160A Toolchain Container"
 sudo -u $user git config --global user.email "support@solid-run.com"
 
-cd /work
-# now run the build script as the build user, preserving config variables
+# now run the build script as the build user, preserving config variables and PWD
 sudo \
 	--preserve-env=APTPROXY,ATF_DEBUG,BUS_SPEED,BOOTFLASH,BOOTSOURCE,CCACHE_DISABLE,CPU_REVISION,CPU_SPEED,DDR_SPEED,DEBIAN_ROOTFS_SIZE,DEBIAN_VERSION,DISTRO,RELEASE,SECURE,SHALLOW,TARGET,UBUNTU_ROOTFS_SIZE,UBUNTU_VERSION \
 	-u $user \

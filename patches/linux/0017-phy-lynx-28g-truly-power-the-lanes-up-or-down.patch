@@ -1,7 +1,7 @@
-From 7d9d00be897fce9996f4ed4b75fc72a048df4a1a Mon Sep 17 00:00:00 2001
+From 303345ed6599a2bc547000e15ad05dce89403c10 Mon Sep 17 00:00:00 2001
 From: Vladimir Oltean <vladimir.oltean@nxp.com>
 Date: Sat, 21 Mar 2026 03:14:50 +0200
-Subject: [PATCH 17/26] phy: lynx-28g: truly power the lanes up or down
+Subject: [PATCH 17/30] phy: lynx-28g: truly power the lanes up or down
 
 The current procedure for power_off() and power_on() is the same as the
 one used for major lane reconfiguration, aka halting. But this is
@@ -229,5 +229,5 @@ index a9ab92e3d1a9..1e2302799f8f 100644
  	return err;
  }
 -- 
-2.51.0
+2.47.3
 

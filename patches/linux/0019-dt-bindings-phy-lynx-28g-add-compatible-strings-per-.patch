@@ -1,7 +1,7 @@
-From e0b8ed51a0c11dfe4205f64acbdec9e2866583d9 Mon Sep 17 00:00:00 2001
+From 0e943aa001953f0a1bcd8521180d2ee513142f1d Mon Sep 17 00:00:00 2001
 From: Vladimir Oltean <vladimir.oltean@nxp.com>
 Date: Mon, 11 May 2026 18:00:19 +0300
-Subject: [PATCH 19/26] dt-bindings: phy: lynx-28g: add compatible strings per
+Subject: [PATCH 19/30] dt-bindings: phy: lynx-28g: add compatible strings per
  SerDes and instantiation
 
 The 28G Lynx SerDes is instantiated 3 times in the NXP LX2160A SoC and
@@ -106,5 +106,5 @@ index e96229c2f8fb..8375bca810cc 100644
          #address-cells = <1>;
          #size-cells = <0>;
 -- 
-2.51.0
+2.47.3
 

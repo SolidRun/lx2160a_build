@@ -45,6 +45,15 @@ ENV KBUILD_BUILD_HOST=localhost
 ENV PATH=/usr/lib/ccache:$PATH CCACHE_DISABLE=1
 # let sudo keep caller's path
 RUN echo 'Defaults !secure_path' > /etc/sudoers.d/keep-path
+
+# passwordless sudo for any user
+RUN echo 'ALL ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/nopasswd
+
+# placeholder unprivileged build user, with the same default uid/gid as entry.sh.
+# entry.sh drops and recreates it with the uid/gid passed on the command line;
+# tools bypassing entry.sh (e.g. devcontainer on docker) can use it directly.
+RUN useradd -m -s /bin/bash -u 1000 -g 100 -G sudo build
+
 COPY shflags /
 COPY entry.sh /
 ENTRYPOINT ["/bin/sh", "/entry.sh"]

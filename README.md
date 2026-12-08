@@ -82,13 +82,20 @@ A docker image providing a consistent build environment can be used as below:
    ```
 2. invoke build script in working directory
    ```
-   docker run --rm -i -t -v "$PWD":/work lx2160a_build -u $(id -u) -g $(id -g)
+   docker run --rm -i -t -v "$PWD":"$PWD" -w "$PWD" lx2160a_build -u $(id -u) -g $(id -g)
    ```
 
 #### rootless Podman
 
 Due to the way podman performs user-id mapping, the root user inside the container (uid=0, gid=0) will be mapped to the user running podman (e.g. 1000:100).
 Therefore in order for the build directory to be owned by current user, `-u 0 -g 0` have to be passed to *docker run*.
+
+#### rootless Podman & SELinux
+
+Systems with selinux enabled may encounter misleading permission errors even while uid and gid inside container build environment are correct.
+In this case disable any selinux based confinement for the lx2160a_build container, giving the container exactly the same permissions the host user has.
+
+Add to docker cli: `docker run ... --security-opt label=disable ... lx2160a_build ...`
 
 ### Build Full Image from Source with host tools
 
@@ -106,7 +113,7 @@ Build options can be customised by passing environment variables to the runme sc
 For example:
 
 - `./runme.sh TARGET=LX2162A_SOM_CLEARFOG_18_9_0 CPU_REVISION=1` **or**
-- `docker run --rm -i -t -v "$PWD":/work -e TARGET=LX2162A_SOM_CLEARFOG_18_9_0 -e CPU_REVISION=2 -e BUS_SPEED=650 lx2160a_build -u $(id -u) -g $(id -g)`
+- `docker run --rm -i -t -v "$PWD":"$PWD" -w "$PWD" -e TARGET=LX2162A_SOM_CLEARFOG_18_9_0 -e CPU_REVISION=2 -e BUS_SPEED=650 lx2160a_build -u $(id -u) -g $(id -g)`
 
 #### Available Options:
 

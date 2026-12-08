@@ -1,7 +1,7 @@
-From e00945d64b0fe97b9661ccc197f1d5e193cb89bf Mon Sep 17 00:00:00 2001
+From e0f932a826ec30ce3f393840c452958333c92978 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Sat, 9 May 2026 15:19:05 +0200
-Subject: [PATCH 06/26] arm64: dts: lx2160a-clearfog-itx: remove redundant dts
+Subject: [PATCH 06/30] arm64: dts: lx2160a-clearfog-itx: remove redundant dts
  version tag
 
 The dts version tag should only appear in the top level dts file.
@@ -42,5 +42,5 @@ index 580ee9b3026e..6388bd60ffdf 100644
  #include <dt-bindings/input/linux-event-codes.h>
  
 -- 
-2.51.0
+2.47.3
 

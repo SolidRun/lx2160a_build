@@ -1,7 +1,7 @@
-From d4a5d2c0dad7e5af1d1fe7bfb525024d5a8d2d0d Mon Sep 17 00:00:00 2001
+From 8f06ed9e458e8430df5bbaf7202dcbb3d0a13791 Mon Sep 17 00:00:00 2001
 From: Jason Gunthorpe <jgg@nvidia.com>
 Date: Tue, 12 May 2026 13:46:16 -0300
-Subject: [PATCH 14/26] iommupt: Check for missing PAGE_SIZE in the
+Subject: [PATCH 14/30] iommupt: Check for missing PAGE_SIZE in the
  pgsize_bitmap
 
 Sashiko pointed out that the driver could drop PAGE_SIZE from the
@@ -33,5 +33,5 @@ index 19b6daf88f2a..4877b05291c9 100644
  			return -ENXIO;
  		map.leaf_pgsize_lg2 = PAGE_SHIFT;
 -- 
-2.51.0
+2.47.3
 

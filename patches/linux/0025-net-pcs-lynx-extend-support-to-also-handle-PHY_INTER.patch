@@ -1,7 +1,7 @@
-From 69b9b3ee8af99b45005c5e759263ceb3cf1083a6 Mon Sep 17 00:00:00 2001
+From d4d28a878bd0e906fef1c0b3302dcfe16f3a65ea Mon Sep 17 00:00:00 2001
 From: Ioana Ciornei <ioana.ciornei@nxp.com>
 Date: Wed, 5 Apr 2023 15:41:48 +0300
-Subject: [PATCH 25/26] net: pcs: lynx: extend support to also handle
+Subject: [PATCH 25/30] net: pcs: lynx: extend support to also handle
  PHY_INTERFACE_MODE_25GBASER
 
 Extend the Lynx PCS driver in order to be able to handle the
@@ -49,5 +49,5 @@ index a92081560e64..dbad41626136 100644
  	PHY_INTERFACE_MODE_10G_QXGMII,
  };
 -- 
-2.51.0
+2.47.3
 

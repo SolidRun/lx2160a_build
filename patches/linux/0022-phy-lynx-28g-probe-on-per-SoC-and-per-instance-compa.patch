@@ -1,7 +1,7 @@
-From 04a8e821e49660a03b1cd28eb800897201339c50 Mon Sep 17 00:00:00 2001
+From 3ad6e03b7c1dd2075aea9041fbaaa987302001cd Mon Sep 17 00:00:00 2001
 From: Vladimir Oltean <vladimir.oltean@nxp.com>
 Date: Mon, 11 May 2026 18:00:22 +0300
-Subject: [PATCH 22/26] phy: lynx-28g: probe on per-SoC and per-instance
+Subject: [PATCH 22/30] phy: lynx-28g: probe on per-SoC and per-instance
  compatible strings
 
 Add driver support for probing on the new, per-instance and per-SoC
@@ -265,5 +265,5 @@ index 6d0c395d20e5..5eddc2723e78 100644
  };
  MODULE_DEVICE_TABLE(of, lynx_28g_of_match_table);
 -- 
-2.51.0
+2.47.3
 

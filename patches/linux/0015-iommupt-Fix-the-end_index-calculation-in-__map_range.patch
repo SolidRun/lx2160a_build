@@ -1,7 +1,7 @@
-From 65142da5b1bdd67c4c454feb7985b9e7db7a0398 Mon Sep 17 00:00:00 2001
+From aa3dff3dea1c0f044b11ebf85e4114551b04148d Mon Sep 17 00:00:00 2001
 From: Jason Gunthorpe <jgg@nvidia.com>
 Date: Tue, 12 May 2026 13:46:17 -0300
-Subject: [PATCH 15/26] iommupt: Fix the end_index calculation in
+Subject: [PATCH 15/30] iommupt: Fix the end_index calculation in
  __map_range_leaf()
 
 Sashiko noticed a mismatch of units in this math: num_leaves is
@@ -76,5 +76,5 @@ index 4877b05291c9..dc91fb4e2f61 100644
  		pts.type = pt_load_entry_raw(&pts);
  		if (pts.type != PT_ENTRY_EMPTY || need_contig) {
 -- 
-2.51.0
+2.47.3
 

@@ -1,7 +1,7 @@
-From d0ee98a5a15585d1d6aaae8435079da8bf16bad1 Mon Sep 17 00:00:00 2001
+From 14797aed8951729a923ca99d20d08d7ea91b8aae Mon Sep 17 00:00:00 2001
 From: Vladimir Oltean <vladimir.oltean@nxp.com>
 Date: Sat, 21 Mar 2026 03:14:51 +0200
-Subject: [PATCH 18/26] phy: lynx-28g: implement phy_exit() operation
+Subject: [PATCH 18/30] phy: lynx-28g: implement phy_exit() operation
 
 On Layerscape, some Lynx SerDes consumers go through the PHY framework
 (we call these 'managed' for the sake of this discussion; they are some
@@ -97,5 +97,5 @@ index 1e2302799f8f..4ec3fb7a0d69 100644
  	.power_off	= lynx_28g_power_off,
  	.set_mode	= lynx_28g_set_mode,
 -- 
-2.51.0
+2.47.3
 

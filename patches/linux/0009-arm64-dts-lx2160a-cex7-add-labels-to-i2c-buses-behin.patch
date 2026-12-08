@@ -1,7 +1,7 @@
-From 5204138a2bd1e8a1122fa591b95cb7710f50f318 Mon Sep 17 00:00:00 2001
+From 0515d9a264898011b68217de54ea8a778eb8f4f0 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Sat, 9 May 2026 14:20:28 +0200
-Subject: [PATCH 09/26] arm64: dts: lx2160a-cex7: add labels to i2c buses
+Subject: [PATCH 09/30] arm64: dts: lx2160a-cex7: add labels to i2c buses
  behind mux
 
 The LX2160 CEX-7 module integrates in i2c bus multiplexer. Some of its
@@ -56,5 +56,5 @@ index 7df93bb37d13..ce63545abb6e 100644
  			#size-cells = <0>;
  			reg = <3>;
 -- 
-2.51.0
+2.47.3
 

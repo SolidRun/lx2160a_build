@@ -346,13 +346,20 @@ echo "Building RCW"
 do_build_rcw
 
 do_build_uboot() {
+	local FRAGMENT=$ROOTDIR/images/tmp/uboot_runme_additions.config
+
+	# generate config fragment with build-time options,
+	# merged before kconfig resolves dependent defaults (e.g. ENV_OFFSET)
+	mkdir -p $(dirname $FRAGMENT)
+	: > $FRAGMENT
+	test -n "${DEFAULT_FDT_FILE}" && printf "CONFIG_DEFAULT_FDT_FILE=\"%s\"\n" "${DEFAULT_FDT_FILE}" >> $FRAGMENT || true
+	test -n "${UBOOT_FDT}" && printf "CONFIG_DEFAULT_DEVICE_TREE=\"%s\"\n" "${UBOOT_FDT}" >> $FRAGMENT || true
+	test -n "${UBOOT_ETHPRIME}" && printf "CONFIG_ETHPRIME=\"%s\"\n" "${UBOOT_ETHPRIME}" >> $FRAGMENT || true
+	printf "CONFIG_LX2160ACEX7_BOOTMEDIA_%s=y\n" "${FLASH_SIZE}" >> $FRAGMENT
+	printf "CONFIG_LX2160ACEX7_XSPI_SWAPPED_CS=%s\n" "${FLASH_SWAPPED}" >> $FRAGMENT || true
+
 	cd $ROOTDIR/build/u-boot
-	./scripts/kconfig/merge_config.sh configs/${UBOOT_DEFCONFIG} $ROOTDIR/configs/u-boot/lx2k_additions.config
-	test -n "${DEFAULT_FDT_FILE}" && printf "CONFIG_DEFAULT_FDT_FILE=\"%s\"\n" "${DEFAULT_FDT_FILE}" >> .config || true
-	test -n "${UBOOT_FDT}" && printf "CONFIG_DEFAULT_DEVICE_TREE=\"%s\"\n" "${UBOOT_FDT}" >> .config || true
-	test -n "${UBOOT_ETHPRIME}" && printf "CONFIG_ETHPRIME=\"%s\"\n" "${UBOOT_ETHPRIME}" >> .config || true
-	printf "CONFIG_LX2160ACEX7_BOOTMEDIA_%s=y\n" "${FLASH_SIZE}" >> .config
-	printf "CONFIG_LX2160ACEX7_XSPI_SWAPPED_CS=%s\n" "${FLASH_SWAPPED}" >> .config || true
+	./scripts/kconfig/merge_config.sh configs/${UBOOT_DEFCONFIG} $ROOTDIR/configs/u-boot/lx2k_additions.config $FRAGMENT
 
 	make olddefconfig
 	make -j${PARALLEL}
@@ -644,13 +651,15 @@ if [[ $DISTRO == ubuntu ]]; then
 	EXTRA_PKGS=
 	case "${UBUNTU_VERSION}" in
 		focal)
+			# EOL May 2025
 			UBUNTU_BASE_URL=http://cdimage.ubuntu.com/ubuntu-base/releases/20.04/release/ubuntu-base-20.04.5-base-arm64.tar.gz
 		;;
 		jammy)
+
 			UBUNTU_BASE_URL=http://cdimage.ubuntu.com/ubuntu-base/releases/22.04/release/ubuntu-base-22.04.5-base-arm64.tar.gz
 		;;
 		noble)
-			UBUNTU_BASE_URL=http://cdimage.ubuntu.com/ubuntu-base/releases/24.04.3/release/ubuntu-base-24.04.3-base-arm64.tar.gz
+			UBUNTU_BASE_URL=http://cdimage.ubuntu.com/ubuntu-base/releases/24.04.3/release/ubuntu-base-24.04.5-base-arm64.tar.gz
 			EXTRA_PKGS="unminimize util-linux-extra"
 		;;
 		*)
@@ -692,6 +701,7 @@ echo "127.0.0.1 localhost" > /etc/hosts
 test -n "$APTPROXY" && printf 'Acquire::http { Proxy "%s"; }\n' $APTPROXY | tee -a /etc/apt/apt.conf.d/proxy || true
 
 apt-get update
+env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true LC_ALL=C LANGUAGE=C LANG=C apt-get dist-upgrade -y
 env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true LC_ALL=C LANGUAGE=C LANG=C \
 	apt-get install --no-install-recommends -y apt apt-utils bc busybox ethtool fdisk i2c-tools ifupdown iproute2 iptables iputils-ping isc-dhcp-client kmod less libatomic1 lm-sensors locales net-tools ntpdate openssh-server pciutils procps psmisc python3 sudo systemd-sysv tee-supplicant wget $EXTRA_PKGS
 apt-get clean
@@ -1059,50 +1069,92 @@ fi
 MC=`ls $ROOTDIR/build/qoriq-mc-binary/lx216?a/ | grep -v sha256sum | cut -f1`
 MC=`ls $ROOTDIR/build/qoriq-mc-binary/lx216?a/${MC}`
 
+# record a region in the flashrom layout file of the image being populated
+# LAYOUT must be set, no-op otherwise
+# usage: do_layout_add <name> <offset in 512-byte blocks> <size in bytes>
+do_layout_add() {
+	[ -n "${LAYOUT}" ] || return 0
+	local NAME="$1"
+	local START=$(($2 * 512))
+	local SIZE=$3
+
+	[ ${SIZE} -gt 0 ] || return 0
+	printf "%08x:%08x %s\n" ${START} $((START + SIZE - 1)) "${NAME}" >> "${LAYOUT}"
+}
+
 # shared function for placing artifacts in boot image
 do_populate_bootimg_64M() {
 	local IMG="$1"
 	local BOOTSOURCE="$2"
+	local LAYOUT="$3"
 
+	local PBL_SIZE=$(stat -c "%s" $ROOTDIR/images/tmp/atf/bl2.pbl)
 	if [[ ${BOOTSOURCE} == sdhc* ]]; then
 		# RCW+PBI+BL2 at 0x1000 (block 0x8)
+		if [ $PBL_SIZE -gt $((1024*1024 - 8*512)) ]; then
+			echo "ERROR: PBL too large"
+			return 1
+		fi
 		dd if=$ROOTDIR/images/tmp/atf/bl2.pbl of=images/${IMG} bs=512 seek=8 conv=notrunc
 	elif [ "${BOOTSOURCE}" = "xspi" ]; then
 		# RCW+PBI+BL2 at 0x0000000 (block 0x0000)
+		if [ $PBL_SIZE -gt $((1024*1024)) ]; then
+			echo "ERROR: PBL too large"
+			return 1
+		fi
 		dd if=$ROOTDIR/images/tmp/atf/bl2.pbl of=images/${IMG} bs=512 seek=0 conv=notrunc
 	fi
+	do_layout_add pbl 0 ${PBL_SIZE}
 
 	# FIP (BL31+BL32+BL33) at 0x0100000 (block 0x800)
+	local FIP_SIZE=$(stat -c "%s" $ROOTDIR/images/tmp/atf/fip.bin)
+	if [ $FIP_SIZE -gt $((4*1024*1024)) ]; then
+		echo "ERROR: FIP too large"
+		return 1
+	fi
 	dd if=$ROOTDIR/images/tmp/atf/fip.bin of=images/${IMG} bs=512 seek=2048 conv=notrunc
+	do_layout_add fip 2048 ${FIP_SIZE}
+
+	# U-Boot environment at 0x0500000 (block 0x2800), redundant copy at 0x0510000 (block 0x2880)
+	dd if=/dev/zero of=images/${IMG} bs=512 seek=10240 conv=notrunc count=256
+	do_layout_add env 10240 $((256*512))
 
 	# DDR PHY FIP at 0x0800000 (block 0x4000)
 	dd if=$ROOTDIR/images/tmp/atf/ddr_fip.bin of=images/${IMG} bs=512 seek=16384 conv=notrunc
+	do_layout_add ddr_fip 16384 $(stat -c "%s" $ROOTDIR/images/tmp/atf/ddr_fip.bin)
 
 	# Fuse header FIP at 0x0880000 (block 0x4400)
 	if [ "x$SECURE" == "xtrue" ]; then
 		dd if=$ROOTDIR/images/tmp/atf/fuse_fip.bin of=images/${IMG} bs=512 seek=17408 conv=notrunc
+		do_layout_add fuse_fip 17408 $(stat -c "%s" $ROOTDIR/images/tmp/atf/fuse_fip.bin)
 	fi
 
 	# DPAA2-MC at 0x0a00000 (block 0x5000)
 	dd if=${MC} of=images/${IMG} bs=512 seek=20480 conv=notrunc
+	do_layout_add mc 20480 $(stat -c "%s" ${MC})
 
 	# DPAA2 DPL at 0x0d00000 (block 0x6800)
 	dd if=$ROOTDIR/build/mc-utils/config/${DPL} of=images/${IMG} bs=512 seek=26624 conv=notrunc
+	do_layout_add dpl 26624 $(stat -c "%s" $ROOTDIR/build/mc-utils/config/${DPL})
 
 	# DPAA2 DPC at 0x0e00000 (block 0x7000)
 	dd if=$ROOTDIR/build/mc-utils/config/${DPC} of=images/${IMG} bs=512 seek=28672 conv=notrunc
+	do_layout_add dpc 28672 $(stat -c "%s" $ROOTDIR/build/mc-utils/config/${DPC})
 
 	# DTB at 0x0f00000 (block 0x7800)
 	dd if=$ROOTDIR/images/tmp/linux/boot/${DEFAULT_FDT_FILE} of=images/${IMG} bs=512 seek=30720 conv=notrunc
+	do_layout_add dtb 30720 $(stat -c "%s" $ROOTDIR/images/tmp/linux/boot/${DEFAULT_FDT_FILE})
 
 	# Kernel at 0x1000000 (block 0x8000)
 	dd if=$ROOTDIR/build/linux/kernel-lx2160acex7.itb of=images/${IMG} bs=512 seek=32768 conv=notrunc
+	do_layout_add kernel 32768 $(stat -c "%s" $ROOTDIR/build/linux/kernel-lx2160acex7.itb)
 }
 
 # shared function for placing artifacts in dense boot image 4mb size
 do_populate_bootimg_4M() {
 	local IMG="$1"
 	local BOOTSOURCE="$2"
+	local LAYOUT="$3"
 
 	local PBL_SIZE=$(stat -c "%s" $ROOTDIR/images/tmp/atf/bl2.pbl)
 	if [[ ${BOOTSOURCE} == sdhc* ]]; then
@@ -1120,6 +1172,7 @@ do_populate_bootimg_4M() {
 		fi
 		dd if=$ROOTDIR/images/tmp/atf/bl2.pbl of=images/${IMG} bs=512 seek=0 conv=notrunc
 	fi
+	do_layout_add pbl 0 ${PBL_SIZE}
 
 	# DDR PHY FIP at 0x0020000 (block 0x100)
 	local DDR_FIP_SIZE=$(stat -c "%s" $ROOTDIR/images/tmp/atf/ddr_fip.bin)
@@ -1128,6 +1181,7 @@ do_populate_bootimg_4M() {
 		return 1
 	fi
 	dd if=$ROOTDIR/images/tmp/atf/ddr_fip.bin of=images/${IMG} bs=512 seek=256 conv=notrunc
+	do_layout_add ddr_fip 256 ${DDR_FIP_SIZE}
 
 	# FIP (BL31+BL32+BL33) at 0x0040000 (block 0x200)
 	local FIP_SIZE=$(stat -c "%s" $ROOTDIR/images/tmp/atf/fip.bin)
@@ -1136,9 +1190,11 @@ do_populate_bootimg_4M() {
 		return 1
 	fi
 	dd if=$ROOTDIR/images/tmp/atf/fip.bin of=images/${IMG} bs=512 seek=512 conv=notrunc
+	do_layout_add fip 512 ${FIP_SIZE}
 
 	# U-Boot environment at 0x01F0000 (block 0xf80)
 	dd if=/dev/zero of=images/${IMG} bs=512 seek=3968 conv=notrunc count=128
+	do_layout_add env 3968 $((128*512))
 
 	# Fuse header FIP at 0x0200000 (block 0x1000)
 	if [ "x$SECURE" == "xtrue" ]; then
@@ -1148,6 +1204,7 @@ do_populate_bootimg_4M() {
 			return 1
 		fi
 		dd if=$ROOTDIR/images/tmp/atf/fuse_fip.bin of=images/${IMG} bs=512 seek=4096 conv=notrunc
+		do_layout_add fuse_fip 4096 ${FUSE_FIP_SIZE}
 	fi
 
 	# DPAA2-MC at 0x0220000 (block 0x1100)
@@ -1157,6 +1214,7 @@ do_populate_bootimg_4M() {
 		return 1
 	fi
 	dd if=${MC} of=images/${IMG} bs=512 seek=4352 conv=notrunc
+	do_layout_add mc 4352 ${MC_SIZE}
 
 	# DTB at 0x03e0000 (block 0x1f00)
 	local DTB_SIZE=$(stat -c "%s" $ROOTDIR/images/tmp/linux/boot/${DEFAULT_FDT_FILE})
@@ -1165,31 +1223,37 @@ do_populate_bootimg_4M() {
 		return 1
 	fi
 	dd if=$ROOTDIR/images/tmp/linux/boot/${DEFAULT_FDT_FILE} of=images/${IMG} bs=512 seek=7936 conv=notrunc
+	do_layout_add dtb 7936 ${DTB_SIZE}
 
 	# DPAA2-MC Signature at 0x03f9000 (block 0x1fc8)
 	dd if=/dev/zero of=images/${IMG} bs=512 seek=8136 conv=notrunc count=8
+	do_layout_add mc_sig 8136 $((8*512))
 
 	# DPAA2 DPC Signature at 0x03fa000 (block 0x1fd0)
 	dd if=/dev/zero of=images/${IMG} bs=512 seek=8144 conv=notrunc count=8
+	do_layout_add dpc_sig 8144 $((8*512))
 
 	# DPAA2 DPL Signature at 0x03fb000 (block 0x1fd8)
 	dd if=/dev/zero of=images/${IMG} bs=512 seek=8152 conv=notrunc count=8
+	do_layout_add dpl_sig 8152 $((8*512))
 
 	# DPAA2 DPC at 0x03fc000 (block 0x1fe0)
 	local DPC_SIZE=$(stat -c "%s" $ROOTDIR/build/mc-utils/config/${DPC})
-	if [ $DPC_SIZE -gt $((4*1024)) ]; then
+	if [ $DPC_SIZE -gt $((2*1024)) ]; then
 		echo "ERROR: DPC too large"
 		return 1
 	fi
 	dd if=$ROOTDIR/build/mc-utils/config/${DPC} of=images/${IMG} bs=512 seek=8160 conv=notrunc
+	do_layout_add dpc 8160 ${DPC_SIZE}
 
-	# DPAA2 DPL at 0x03fd000 (block 0x1fe8)
+	# DPAA2 DPL at 0x03fc800 (block 0x1fe4)
 	local DPL_SIZE=$(stat -c "%s" $ROOTDIR/build/mc-utils/config/${DPL})
-	if [ $DPL_SIZE -gt $((12*1024)) ]; then
+	if [ $DPL_SIZE -gt $((14*1024)) ]; then
 		echo "ERROR: DPL too large"
 		return 1
 	fi
-	dd if=$ROOTDIR/build/mc-utils/config/${DPL} of=images/${IMG} bs=512 seek=8168 conv=notrunc
+	dd if=$ROOTDIR/build/mc-utils/config/${DPL} of=images/${IMG} bs=512 seek=8164 conv=notrunc
+	do_layout_add dpl 8164 ${DPL_SIZE}
 
 	# no Kernel
 }
@@ -1201,7 +1265,7 @@ if ([ "${BOOTSOURCE}" = "auto" ] || [[ ${BOOTSOURCE} == sdhc1 ]]); then
 
 	IMG=${SOC,,}_rev${CPU_REVISION}_${MODULE,,}_${BOARD,,}_sd_${CPU_SPEED}_${BUS_SPEED}_${DDR_SPEED}_${SERDES}-${REPO_PREFIX}.img
 	cp --sparse=always $ROOTDIR/images/tmp/$ROOTFS.img images/${IMG}
-	do_populate_bootimg_${FLASH_SIZE} "${IMG}" sdhc
+	do_populate_bootimg_${FLASH_SIZE} "${IMG}" sdhc ""
 
 	IMAGES+=("images/${IMG}")
 fi
@@ -1213,7 +1277,7 @@ if ([ "${BOOTSOURCE}" = "auto" ] || [[ ${BOOTSOURCE} == sdhc2 ]]); then
 
 	IMG=${SOC,,}_rev${CPU_REVISION}_${MODULE,,}_${BOARD,,}_emmc_${CPU_SPEED}_${BUS_SPEED}_${DDR_SPEED}_${SERDES}-${REPO_PREFIX}.img
 	cp --sparse=always $ROOTDIR/images/tmp/$ROOTFS.img images/${IMG}
-	do_populate_bootimg_${FLASH_SIZE} "${IMG}" sdhc
+	do_populate_bootimg_${FLASH_SIZE} "${IMG}" sdhc ""
 
 	IMAGES+=("images/${IMG}")
 fi
@@ -1230,9 +1294,13 @@ if ([ "${BOOTSOURCE}" = "auto" ] || [ "${BOOTSOURCE}" = "xspi" ]); then
 	rm -rf $ROOTDIR/images/${XSPI_IMG}
 	truncate -s ${FLASH_SIZE} $ROOTDIR/images/${XSPI_IMG}
 
-	do_populate_bootimg_${FLASH_SIZE} "${XSPI_IMG}" xspi
+	XSPI_LYO="${XSPI_IMG%.img}.layout"
+	: > "$ROOTDIR/images/${XSPI_LYO}"
+
+	do_populate_bootimg_${FLASH_SIZE} "${XSPI_IMG}" xspi "$ROOTDIR/images/${XSPI_LYO}"
 
 	IMAGES+=("images/${XSPI_IMG}")
+	IMAGES+=("images/${XSPI_LYO}")
 fi
 
 # generate auto boot image (sd + emmc + xspi)
@@ -1254,8 +1322,10 @@ if [ "${BOOTSOURCE}" = "auto" ]; then
 
 	if [ "${BOOTFLASH}" = "secondary" ]; then
 		e2cp -G 0 -O 0 $ROOTDIR/images/${XSPI_IMG} $ROOTDIR/images/tmp/boot.part:/xspi_backup.img
+		e2cp -G 0 -O 0 $ROOTDIR/images/${XSPI_LYO} $ROOTDIR/images/tmp/boot.part:/xspi_backup.layout
 	else
 		e2cp -G 0 -O 0 $ROOTDIR/images/${XSPI_IMG} $ROOTDIR/images/tmp/boot.part:/xspi.img
+		e2cp -G 0 -O 0 $ROOTDIR/images/${XSPI_LYO} $ROOTDIR/images/tmp/boot.part:/xspi.layout
 	fi
 
 	do_populate_bootimg_${FLASH_SIZE} "${IMG}" sdhc

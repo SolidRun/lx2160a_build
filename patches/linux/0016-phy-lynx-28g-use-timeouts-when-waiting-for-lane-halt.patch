@@ -1,7 +1,7 @@
-From ea22205616f8424b3b4223ef697f059b9fc01347 Mon Sep 17 00:00:00 2001
+From 9f1284c220f9fad13903dfbdc40ded94bbe7552f Mon Sep 17 00:00:00 2001
 From: Vladimir Oltean <vladimir.oltean@nxp.com>
 Date: Sat, 21 Mar 2026 03:14:49 +0200
-Subject: [PATCH 16/26] phy: lynx-28g: use timeouts when waiting for lane halt
+Subject: [PATCH 16/30] phy: lynx-28g: use timeouts when waiting for lane halt
  and reset
 
 There are various circumstances in which a lane halt, or a lane reset,
@@ -170,5 +170,5 @@ index 63427fc34e26..a9ab92e3d1a9 100644
  
  		mutex_unlock(&lane->phy->mutex);
 -- 
-2.51.0
+2.47.3
 

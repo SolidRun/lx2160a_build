@@ -1,0 +1,33 @@
+{
+	"name": "lx2160a_build (docker)",
+	"initializeCommand": "docker build -t lx2160a_build docker",
+	"image": "lx2160a_build",
+	"remoteUser": "build",
+	"containerEnv": {
+		"SHELL": "/bin/bash",
+		"HOME": "${localEnv:HOME}",
+		"GIT_CONFIG_GLOBAL": "/tmp/devcontainer-gitconfig"
+	},
+	"postCreateCommand": "printf '[include]\\n\\tpath = ~/.gitconfig\\n' >> /tmp/devcontainer-gitconfig",
+	"workspaceFolder": "${localWorkspaceFolder}",
+	"workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind,consistency=cached",
+	"mounts": [
+		"source=${localEnv:HOME},target=${localEnv:HOME},type=bind"
+	],
+	"runArgs": ["--rm", "--security-opt", "label=disable"],
+	"remoteEnv": {
+		"ARCH": "arm64",
+		"CROSS_COMPILE": "aarch64-linux-gnu-"
+	},
+	"userEnvProbe": "loginInteractiveShell",
+	"customizations": {
+		"vscode": {
+			"extensions": [
+				"github.vscode-github-actions",
+				"ms-azuretools.vscode-containers",
+				"ms-vscode.cpptools",
+				"ms-vscode.cpptools-extension-pack"
+			]
+		}
+	}
+}
