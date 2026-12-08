@@ -1,0 +1,68 @@
+From 8593ef63d55e586337ff9ed6001bb0de4faaeb36 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Tue, 8 Dec 2026 14:29:39 +0000
+Subject: [PATCH 35/35] dpaa2-eth: Stop the MAC before disconnecting it at runtime
+
+The "endpoint changed" IRQ handler connects and disconnects the MAC
+without regard to the state of the netdev. dpaa2_mac_start() and
+dpaa2_mac_stop() are only called from the open and stop callbacks.
+
+When the MAC is disconnected while the netdev is up, phylink_destroy()
+frees a phylink that was never stopped, with its link poll timer still
+armed, and the SerDes phy is never powered off. A MAC connected while
+the netdev is up is never started.
+
+Stop the MAC before disconnecting it, and start it after connecting it,
+if the netdev is running. Restart the TX queues before starting the MAC,
+as they may have been stopped while the link state was not managed by
+phylink.
+
+Fixes: 719479230893 ("dpaa2-eth: add MAC/PHY support through phylink")
+Assisted-by: LLM
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
+index c5f8e1d97508..8870f53d4e8a 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
+@@ -4701,10 +4701,17 @@ static int dpaa2_eth_connect_mac(struct dpaa2_eth_priv *priv)
+ 		}
+ 	}
+ 
++	rtnl_lock();
+ 	mutex_lock(&priv->mac_lock);
+ 	priv->mac = mac;
+ 	mutex_unlock(&priv->mac_lock);
+ 
++	if (dpaa2_mac_is_type_phy(mac) && netif_running(priv->net_dev)) {
++		netif_tx_start_all_queues(priv->net_dev);
++		dpaa2_mac_start(mac);
++	}
++	rtnl_unlock();
++
+ 	return 0;
+ 
+ err_close_mac:
+@@ -4720,11 +4727,16 @@ static void dpaa2_eth_disconnect_mac(struct dpaa2_eth_priv *priv)
+ {
+ 	struct dpaa2_mac *mac;
+ 
++	rtnl_lock();
+ 	mutex_lock(&priv->mac_lock);
+ 	mac = priv->mac;
+ 	priv->mac = NULL;
+ 	mutex_unlock(&priv->mac_lock);
+ 
++	if (dpaa2_mac_is_type_phy(mac) && netif_running(priv->net_dev))
++		dpaa2_mac_stop(mac);
++	rtnl_unlock();
++
+ 	if (!mac)
+ 		return;
+ 
+-- 
+2.53.0
+
