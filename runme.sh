@@ -534,12 +534,12 @@ cat > kernel2160cex7.its << EOF
 		kernel {
 			description = "ARM64 Kernel";
 			data = /incbin/("arch/arm64/boot/Image.gz");
-			type = "kernel";
+			type = "kernel_noload";
 			arch = "arm64";
 			os = "linux";
 			compression = "gzip";
-			load = <0x80080000>;
-			entry = <0x80080000>;
+			load = <0>;
+			entry = <0>;
 			hash@1 {
 				algo = "crc32";
 			};
@@ -1130,8 +1130,13 @@ do_populate_bootimg_64M() {
 	do_layout_add dtb 30720 $(stat -c "%s" $ROOTDIR/images/tmp/linux/boot/${DEFAULT_FDT_FILE})
 
 	# Kernel at 0x1000000 (block 0x8000)
+	local KERNEL_SIZE=$(stat -c "%s" $ROOTDIR/build/linux/kernel-lx2160acex7.itb)
+	if [ $KERNEL_SIZE -gt $((48*1024*1024)) ]; then
+		echo "ERROR: Kernel too large"
+		return 1
+	fi
 	dd if=$ROOTDIR/build/linux/kernel-lx2160acex7.itb of=images/${IMG} bs=512 seek=32768 conv=notrunc
-	do_layout_add kernel 32768 $(stat -c "%s" $ROOTDIR/build/linux/kernel-lx2160acex7.itb)
+	do_layout_add kernel 32768 ${KERNEL_SIZE}
 }
 
 # shared function for placing artifacts in dense boot image 4mb size
@@ -1293,10 +1298,16 @@ if [ "${BOOTSOURCE}" = "auto" ]; then
 	cd $ROOTDIR/
 
 	# generate partition 1 for boot image
-	truncate -s 49M $ROOTDIR/images/tmp/boot.part
-	truncate -s +$ROOTFS_IMG_SIZE $ROOTDIR/images/tmp/boot.part
-	truncate -s +64M $ROOTDIR/images/tmp/boot.part
-	mkfs.ext4 -b 4096 -F $ROOTDIR/images/tmp/boot.part
+	# rootfs image + xspi image of flash size + one block for xspi layout file
+	BOOTPART_SIZE=$((ROOTFS_IMG_SIZE + ${FLASH_SIZE%M}*1024*1024 + 4096))
+	# add 5% free space, plus 1M for filesystem metadata
+	BOOTPART_SIZE=$((BOOTPART_SIZE + BOOTPART_SIZE/20 + 1024*1024))
+	# round up to 4k, the max of fs block size and sd sector size
+	BOOTPART_SIZE=$(( (BOOTPART_SIZE + 4095) / 4096 * 4096 ))
+	rm -f $ROOTDIR/images/tmp/boot.part
+	truncate -s $BOOTPART_SIZE $ROOTDIR/images/tmp/boot.part
+	# few static files only: no journal, no resize or root reserve, minimum inodes
+	mkfs.ext4 -b 4096 -O ^has_journal,^resize_inode -m 0 -N 16 -F $ROOTDIR/images/tmp/boot.part
 	BOOTPART_SIZE=$(stat -c "%s" $ROOTDIR/images/tmp/boot.part)
 
 	# generate boot image
@@ -1314,8 +1325,8 @@ if [ "${BOOTSOURCE}" = "auto" ]; then
 
 	do_populate_bootimg_${FLASH_SIZE} "${IMG}" sdhc
 
-	# Copy first 64MByte from image excluding MBR to rootfs image, making it bootable
-	dd if=images/${IMG} of=$ROOTDIR/images/tmp/$ROOTFS.img bs=512 seek=1 skip=1 count=131071 conv=notrunc
+	# Copy boot image of flash size excluding MBR to rootfs image, making it bootable
+	dd if=images/${IMG} of=$ROOTDIR/images/tmp/$ROOTFS.img bs=512 seek=1 skip=1 count=$((${FLASH_SIZE%M}*1024*1024/512 - 1)) conv=notrunc
 
 	# Copy rootfs image as a file into boot image for eMMC installation
 	e2cp -G 0 -O 0 $ROOTDIR/images/tmp/$ROOTFS.img $ROOTDIR/images/tmp/boot.part:/emmc.img
