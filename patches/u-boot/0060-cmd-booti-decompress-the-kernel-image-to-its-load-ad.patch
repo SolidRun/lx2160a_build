@@ -1,0 +1,136 @@
+From 65114a5078187a42eaf56298715edd09331bfe17 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Tue, 1 Sep 2026 18:10:30 +0200
+Subject: [PATCH] cmd: booti: decompress the kernel image to its load address
+
+booti used to decompress the kernel from kernel_addr_r into
+kernel_comp_addr_r, and then move the *decompressed* image back to
+kernel_addr_r. The scratch buffer therefore had to be as large as the
+uncompressed kernel, while kernel_comp_size - the only variable
+describing its size - refers to the compressed file:
+
+  doc/usage/booti.rst:
+    kernel_comp_size
+        size of the compressed file. The value has to be at least the
+        size of loaded image for decompression to succeed.
+
+  doc/README.distro:
+    kernel_comp_addr_r:
+      [...] It represents the location in RAM where the compressed
+      Image will be decompressed temporarily. Once the decompression
+      is complete, the decompressed data will be moved to
+      kernel_addr_r for booting.
+
+Boards consequently size the buffer for the compressed image, and
+silently corrupt whatever follows it once the kernel grows past
+kernel_comp_size. Nothing catches this, because the decompressed size
+is only bounded by ten times kernel_comp_size.
+
+Copy the compressed image into kernel_comp_addr_r instead, and
+decompress from there back to the load address, where the kernel has to
+end up anyway. The buffer now only has to hold the compressed image, as
+documented, and only kernel_comp_size bytes are copied instead of the
+much larger decompressed image. Where the kernel finally ends up is
+unchanged, it is still determined by booti_setup().
+
+Add the range checks the new data flow requires: the scratch buffer must
+fit into DRAM, kernel_comp_size bytes must be readable at the load
+address, and the buffer must not overlap the load address - decompression
+would otherwise destroy its own input.
+
+Placing kernel_comp_addr_r above kernel_addr_r now also permits kernels
+whose decompressed size exceeds the gap between the two: the output may
+grow into, and past, the scratch buffer as long as the write pointer
+stays behind the read pointer of the decompressor at all times. Deflate
+output never lags behind its input, so this holds as long as the
+compressed data ends at or beyond the end of the decompressed image. In
+other words the whole kernel_comp_size region can be reused for
+decompressed data, rather than having to be reserved on top of it.
+
+This relies on decompressors coping with overlapping input and output
+buffers: they must either decompress in a streaming fashion and fail
+before the output pointer passes the input pointer, or refuse
+overlapping buffers outright. Adding that guard to the individual
+decompressors is left to follow-up patches; until then the caller is
+responsible for picking a safe layout.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+---
+ cmd/booti.c | 42 ++++++++++++++++++++++++++++++------------
+ 1 file changed, 30 insertions(+), 12 deletions(-)
+
+diff --git a/cmd/booti.c b/cmd/booti.c
+index 8b396a79375..44a90213595 100644
+--- a/cmd/booti.c
++++ b/cmd/booti.c
+@@ -32,8 +32,8 @@ static int booti_start(struct bootm_info *bmi)
+ 	ulong relocated_addr;
+ 	ulong image_size;
+ 	uint8_t *temp;
+-	ulong dest;
+-	ulong dest_end;
++	ulong comp;
++	ulong ld_end;
+ 	unsigned long comp_len;
+ 	unsigned long decomp_len;
+ 	int ctype;
+@@ -53,27 +53,45 @@ static int booti_start(struct bootm_info *bmi)
+ 	temp = map_sysmem(ld, 0);
+ 	ctype = image_decomp_type(temp, 2);
+ 	if (ctype > 0) {
+-		dest = env_get_ulong("kernel_comp_addr_r", 16, 0);
++		comp = env_get_ulong("kernel_comp_addr_r", 16, 0);
+ 		comp_len = env_get_ulong("kernel_comp_size", 16, 0);
+-		if (!dest || !comp_len) {
++		if (!comp || !comp_len) {
+ 			puts("kernel_comp_addr_r or kernel_comp_size is not provided!\n");
+ 			return -EINVAL;
+ 		}
+-		if (dest < gd->ram_base || dest > gd->ram_top) {
++		if (comp < gd->ram_base || comp + comp_len > gd->ram_top) {
+ 			puts("kernel_comp_addr_r is outside of DRAM range!\n");
+ 			return -EINVAL;
+ 		}
++		/* image is decompressed back to ld, must not overlap with comp+comp_len */
++		if (comp + comp_len > ld && comp < ld + comp_len) {
++			printf("kernel_comp_addr_r 0x%08lx..0x%08lx overlaps image at 0x%08lx!\n",
++			       comp, comp + comp_len, ld);
++			return -EINVAL;
++		}
++		if (ld + comp_len > gd->ram_top) {
++			puts("kernel_comp_size exceeds DRAM range at load address!\n");
++			return -EINVAL;
++		}
+ 
+-		debug("kernel image compression type %d size = 0x%08lx address = 0x%08lx\n",
+-			ctype, comp_len, (ulong)dest);
++		/*
++		 * Copy compressed image to scratch buffer. Avoid memmove because ld is unbounded.
++		 * Upper limit for compressed image is defined by kernel_comp_size.
++		 */
++		memcpy((void *)comp, (void *)ld, comp_len);
++
++		/* Decompress from comp into ld. */
++		debug("kernel image compression type %d size = 0x%08lx "
++		      "address = 0x%08lx dest = 0x%08lx\n",
++		      ctype, comp_len, (ulong)comp, (ulong)ld);
++		/* ld bounds are undefined, allow 10x comp_len */
+ 		decomp_len = comp_len * 10;
+-		ret = image_decomp(ctype, 0, ld, IH_TYPE_KERNEL,
+-				 (void *)dest, (void *)ld, comp_len,
+-				 decomp_len, &dest_end);
++		ret = image_decomp(ctype, 0, comp, IH_TYPE_KERNEL,
++				 (void *)ld, (void *)comp, comp_len,
++				 decomp_len, &ld_end);
+ 		if (ret)
+ 			return ret;
+-		/* dest_end contains the uncompressed Image size */
+-		memmove((void *) ld, (void *)dest, dest_end);
++		/* uncompressed image at ld, ld_end contains the uncompressed size */
+ 	}
+ 	unmap_sysmem((void *)ld);
+ 
+-- 
+2.53.0
+

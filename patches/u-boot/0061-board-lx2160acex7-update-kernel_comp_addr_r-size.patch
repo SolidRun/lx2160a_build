@@ -1,0 +1,61 @@
+From 987e19427d51eae5e9e56d19ba794733eb1d4b6f Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Wed, 9 Dec 2026 20:36:04 +0100
+Subject: [PATCH] board: lx2160acex7: update kernel_comp_addr_r & size
+
+The buffer at kernel_comp_addr_r only needs to hold the compressed
+kernel image, while kernel_addr_r needs room for the uncompressed one.
+
+Where kernel_comp_addr_r sits above kernel_addr_r with nothing else in
+between, a streaming decompressor can let the uncompressed image grow
+into the compressed one, as long as its output pointer never passes its
+input pointer.
+
+The 64MB buffer for the compressed image used to sit below
+kernel_addr_r, where it was also the destination for the uncompressed
+image, limiting it to 64MB. Another 512MB were reserved at
+kernel_addr_r, for a total of 576MB.
+
+Since both can share memory now, 512MB are sufficient: Split them into
+352MB at kernel_addr_r and a 160MB buffer for the compressed image above
+it, and move the ramdisk down by the 64MB no longer needed. The
+uncompressed image may then be as large as 352MB plus the size of the
+compressed image, that is up to 512MB.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ include/configs/lx2160acex7.h | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/include/configs/lx2160acex7.h b/include/configs/lx2160acex7.h
+index 20829141f16..00ddd77fc95 100644
+--- a/include/configs/lx2160acex7.h
++++ b/include/configs/lx2160acex7.h
+@@ -213,17 +213,17 @@
+  * - 1MB for boot-script
+  * - 1MB for pxe
+  * - 1MB for DTB
+- * - 64MB for compressed kernel
+- * - 512MB for uncompressed kernel
++ * - 352MB for uncompressed kernel
++ * - 160MB for compressed kernel (during decompress)
+  * - ~1.5GB for ramdisk
+  */
+ #define SCRIPT_ADDR_R		__stringify(0x81000000)
+ #define PXEFILE_ADDR_R		__stringify(0x81100000)
+ #define FDT_ADDR_R		__stringify(0x81200000)
+-#define KERNEL_COMP_ADDR_R	__stringify(0x81300000)
+-#define KERNEL_COMP_SIZE	__stringify(0x04000000)
+-#define KERNEL_ADDR_R		__stringify(0x85300000)
+-#define RAMDISK_ADDR_R		__stringify(0xa5300000)
++#define KERNEL_ADDR_R		__stringify(0x81300000)
++#define KERNEL_COMP_ADDR_R	__stringify(0x97300000)
++#define KERNEL_COMP_SIZE	__stringify(0x0a000000)
++#define RAMDISK_ADDR_R		__stringify(0xa1300000)
+ #define FDT_RELOCATION_LIMIT	__stringify(0xffffffff)
+ 
+ /* Initial environment variables */
+-- 
+2.53.0
+
