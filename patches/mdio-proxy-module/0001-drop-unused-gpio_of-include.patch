@@ -1,0 +1,28 @@
+From 5b137d1a016dcd14cd2d8f6a70d9a7b33070ce8d Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Thu, 10 Dec 2026 15:35:42 +0100
+Subject: [PATCH] drop unused gpio_of include
+
+The gpio_of header is not used by this module and no longer exists in
+v7.1rc1. Remove it to fix the build.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ mdio-proxy.c | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/mdio-proxy.c b/mdio-proxy.c
+index f199020..396122b 100644
+--- a/mdio-proxy.c
++++ b/mdio-proxy.c
+@@ -9,7 +9,6 @@
+ 
+ #include <linux/of_device.h>
+ #include <linux/of_mdio.h>
+-#include <linux/of_gpio.h>
+ #include <linux/netdevice.h>
+ #include <linux/etherdevice.h>
+ #include <linux/reset.h>
+-- 
+2.53.0
+
