@@ -195,7 +195,8 @@ jobs:
                 "image_url": "${{ steps.dl_url.outputs.lx2160_cex7_clearfog_cx_8x10G_multi_url }}",
                 "description": "LX2160A Ubuntu - lx2160a_build/${{ needs.info.outputs.build_ref }} (${{ needs.info.outputs.build_rev }}) - 8x10G",
                 "compression": "xz",
-                "all_devices": false
+                "all_devices": false,
+                "run_tests": true
               }, {
                 "device_type": "lx2",
                 "tags": ["soc-lx2160a-rev2", "lx2160a-cex7", "carrier-clearfog-cx"],
