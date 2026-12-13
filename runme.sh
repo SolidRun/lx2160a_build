@@ -33,6 +33,11 @@ set -e
 # - secondary (Clearfog-CX / Honeycomb Backup Flash)
 : ${BOOTFLASH:=primary}
 : ${SHALLOW:=false}
+# Local cache of unpatched git repositories, to avoid cloning from the internet
+# - (empty): disabled (default)
+# - directory: clone from <directory>/<component>-<version>.git,
+#   which is created on first use. Remove an entry to fetch it again.
+: ${GIT_CACHE_DIR:=}
 # Compiler cache (cache lives in ./.ccache)
 # - 1: disabled (default)
 # - 0: enabled (effective only when toolchain on the path links to ccache)
@@ -55,6 +60,11 @@ set -e
 : ${DEBIAN_VERSION:=bookworm}
 : ${DEBIAN_ROOTFS_SIZE:=650M}
 : ${APTPROXY:=}
+# Build date embedded in binaries, in seconds since the epoch (see "date +%s")
+# - (unset): time of invocation (default)
+# - fixed value: same timestamps across invocations, e.g. for CI building many
+#   targets in a row. Avoids relinking of otherwise unchanged components.
+: ${SOURCE_DATE_EPOCH:=$(date +%s)}
 
 if [ "x$SHALLOW" == "xtrue" ]; then
 	SHALLOW_FLAG="--depth 1000"
@@ -71,11 +81,19 @@ set -e
 
 mkdir -p build images
 ROOTDIR=`pwd`
+if [ -n "$GIT_CACHE_DIR" ]; then
+	GIT_CACHE_DIR=`realpath -m "$GIT_CACHE_DIR"`
+fi
 PARALLEL=$(getconf _NPROCESSORS_ONLN) # Amount of parallel jobs for the builds
 SPEED=${CPU_SPEED}_${BUS_SPEED}_${DDR_SPEED}
 
 export CROSS_COMPILE=aarch64-linux-gnu-
 export ARCH=arm64
+
+# honoured directly by e.g. gcc (__DATE__, __TIME__), u-boot and mkimage
+export SOURCE_DATE_EPOCH
+# linux uses its own variable
+export KBUILD_BUILD_TIMESTAMP="$(LC_ALL=C date -u -d "@${SOURCE_DATE_EPOCH}")"
 
 export CCACHE_DIR=$ROOTDIR/.ccache
 if [ "x$CCACHE_DISABLE" == "x0" ]; then
@@ -89,6 +107,13 @@ fi
 
 REPO_PREFIX=`git log -1 --pretty=format:%h || echo unknown`
 echo "Repository prefix for images is $REPO_PREFIX"
+# Version of this repository for embedding in binaries:
+# short commit hash, with "-dirty" suffix when there are uncommitted changes.
+REPO_VERSION=`git describe --always --dirty --exclude='*' 2>/dev/null || echo unknown`
+echo "Repository version for binaries is $REPO_VERSION"
+# linux: takes the place of the build counter in "uname -v" ("#<version> SMP ...").
+# Keep it short, the whole string including date is cut at 64 characters.
+export KBUILD_BUILD_VERSION="${REPO_VERSION}"
 
 case "${TARGET}" in
 	LX2160A_CEX6_EVB_3_3_*)
@@ -302,9 +327,32 @@ for i in $QORIQ_COMPONENTS; do
 		esac
 
 		if [ -z "${COMMIT}" ]; then
-			echo "Cloning $URL head $CHECKOUT"
-			git clone $SHALLOW_FLAG $URL -b $CHECKOUT
+			CLONE_URL=$URL
+			if [ -n "$GIT_CACHE_DIR" ]; then
+				# A full entry serves both full and shallow clones,
+				# a shallow entry only shallow ones.
+				CACHE_REPO="$GIT_CACHE_DIR/$i-$CHECKOUT.git"
+				if [ -n "$SHALLOW_FLAG" ] && [ ! -d "$CACHE_REPO" ]; then
+					CACHE_REPO="$GIT_CACHE_DIR/$i-$CHECKOUT-shallow.git"
+				fi
+				if [ ! -d "$CACHE_REPO" ]; then
+					echo "Caching $URL head $CHECKOUT in $CACHE_REPO"
+					mkdir -p "$GIT_CACHE_DIR"
+					rm -rf "$CACHE_REPO.tmp"
+					git clone --bare --single-branch $SHALLOW_FLAG $URL -b $CHECKOUT "$CACHE_REPO.tmp"
+					mv "$CACHE_REPO.tmp" "$CACHE_REPO"
+					echo "Cached $i at commit `git -C "$CACHE_REPO" rev-parse HEAD`"
+				fi
+				# book-keeping only: record the cached commit next to the entry
+				if [ ! -f "${CACHE_REPO%.git}.head" ]; then
+					echo "`git -C "$CACHE_REPO" rev-parse HEAD` $URL $CHECKOUT" > "${CACHE_REPO%.git}.head"
+				fi
+				CLONE_URL="file://$CACHE_REPO"
+			fi
+			echo "Cloning $CLONE_URL head $CHECKOUT"
+			git clone $SHALLOW_FLAG $CLONE_URL -b $CHECKOUT $i
 			cd $i
+			git remote set-url origin $URL
 		else
 			echo "Cloning $URL commit $COMMIT"
 			git clone $URL
@@ -312,12 +360,21 @@ for i in $QORIQ_COMPONENTS; do
 			git reset --hard $COMMIT
 		fi
 
+		echo "Cloned $i at commit `git rev-parse HEAD`"
+
 		if [[ -d $ROOTDIR/patches/$i/ ]]; then
 			echo "Applying patches/$i/*.patch"
 			git am $ROOTDIR/patches/$i/*.patch
 		fi
 	fi
 done
+
+# catch magic download option: stop after cloning and patching sources,
+# e.g. for CI to keep downloads apart from the first build
+if [ $# -ge 1 ] && [ "x$1" = "xdownload" ]; then
+	echo "Sources are cloned and patched, skipping build"
+	exit 0
+fi
 
 ###############################################################################
 # building sources
@@ -329,10 +386,37 @@ CC=${CROSS_COMPILE}gcc DESTDIR=./install prefix=/usr make install
 do_build_rcw() {
 	local BOARD_TARGETS="lx2160acex6_rev2 lx2160acex7 lx2160acex7_rev2 lx2162asom_rev2"
 
+	local STAMP=$ROOTDIR/images/tmp/rcw.stamp
+	local STATE
+	local board
+
 	cd $ROOTDIR/build/rcw
-	make BOARDS="${BOARD_TARGETS}" clean
-	make BOARDS="${BOARD_TARGETS}" -j${PARALLEL}
-	make BOARDS="${BOARD_TARGETS}" DESTDIR=${ROOTDIR}/images/tmp install
+
+	# All rcw of all boards are built, independent from the selected
+	# configuration. The Makefiles do not track changes to included files,
+	# and take long even when there is nothing to do. Therefore skip this
+	# step entirely unless the sources (commit, uncommitted changes and
+	# untracked files) or the list of boards changed since the last build.
+	STATE=`{
+		echo "${BOARD_TARGETS}"
+		git rev-parse HEAD
+		git status --porcelain
+		git diff HEAD
+		git ls-files -z --others --exclude-standard | xargs -0 -r sha256sum
+	} | sha256sum`
+	if [ -f "$STAMP" ] && [ "x$STATE" = "x`cat "$STAMP"`" ]; then
+		echo "RCW sources are unchanged, skipping"
+		return 0
+	fi
+
+	rm -f "$STAMP"
+	# build each board directly, the top-level Makefile ignores errors
+	for board in ${BOARD_TARGETS}; do
+		make -s -C $board clean
+		make -s -C $board -j${PARALLEL}
+		make -s -C $board DESTDIR=${ROOTDIR}/images/tmp/$board install
+	done
+	echo "$STATE" > "$STAMP"
 }
 echo "Building RCW"
 do_build_rcw
@@ -349,6 +433,8 @@ do_build_uboot() {
 	test -n "${UBOOT_ETHPRIME}" && printf "CONFIG_ETHPRIME=\"%s\"\n" "${UBOOT_ETHPRIME}" >> $FRAGMENT || true
 	printf "CONFIG_LX2160ACEX7_BOOTMEDIA_%s=y\n" "${FLASH_SIZE}" >> $FRAGMENT
 	printf "CONFIG_LX2160ACEX7_XSPI_SWAPPED_CS=%s\n" "${FLASH_SWAPPED}" >> $FRAGMENT || true
+	# appended to the version banner, after the build date
+	printf "CONFIG_IDENT_STRING=\" lx2160a_build-%s\"\n" "${REPO_VERSION}" >> $FRAGMENT
 
 	cd $ROOTDIR/build/u-boot
 	./scripts/kconfig/merge_config.sh configs/${UBOOT_DEFCONFIG} $ROOTDIR/configs/u-boot/lx2k_additions.config $FRAGMENT
@@ -367,24 +453,26 @@ do_build_opteeos() {
 	# build optee devkit
 	cd $ROOTDIR/build/optee_os/
 	rm -rf out
-	make -j${JOBS} \
+	make -s -j${JOBS} \
 		ARCH=arm \
 		PLATFORM=${OPTEE_PLATFORM} \
 		CROSS_COMPILE64=${CROSS_COMPILE} \
 		CROSS_COMPILE32=${CROSS_COMPILE} \
 		CFG_ARM64_core=y \
+		CFG_OPTEE_REVISION_EXTRA="-lx2160a_build-${REPO_VERSION}" \
 		ta_dev_kit
 
 	# TODO: build external TAs
 
 	# build optee os
 	cd $ROOTDIR/build/optee_os/
-	make -j${JOBS} \
+	make -s -j${JOBS} \
 		ARCH=arm \
 		PLATFORM=${OPTEE_PLATFORM} \
 		CROSS_COMPILE64=aarch64-linux-gnu- \
 		CROSS_COMPILE32=arm-linux-gnueabihf- \
-		CFG_ARM64_core=y
+		CFG_ARM64_core=y \
+		CFG_OPTEE_REVISION_EXTRA="-lx2160a_build-${REPO_VERSION}"
 
 	cp out/arm-plat-ls/core/tee-pager_v2.bin $ROOTDIR/images/tmp/optee
 }
@@ -483,10 +571,14 @@ do_build_atf() {
 		return 1
 	fi
 
+	# BUILD_STRING replaces the default (git describe of atf), so include that, too
+	local ATF_VERSION=`git describe --always --dirty --tags 2>/dev/null || echo unknown`
+
 	make realclean
 	make \
-		-j${PARALLEL} V=1 \
+		-j${PARALLEL} \
 		PLAT=${ATF_PLATFORM} \
+		BUILD_STRING="${ATF_VERSION}-lx2160a_build-${REPO_VERSION}" \
 		DISABLE_S5=${ATF_DISABLE_S5:=0} \
 		BOOT_MODE=${BOOT_MODE} \
 		RCW=${rcwimg} \
@@ -519,7 +611,28 @@ make -C config/
 
 echo "Building the kernel"
 cd $ROOTDIR/build/linux
-./scripts/kconfig/merge_config.sh arch/arm64/configs/defconfig arch/arm64/configs/lsdk.config $ROOTDIR/configs/linux/lx2k_additions.config
+# The output of merge_config.sh is long, and the same on each run unless
+# its inputs changed. Keep it in a file, to print it only when it differs
+# from the last run, and a summary otherwise.
+MERGE_LOG=$ROOTDIR/images/tmp/linux_merge_config.log
+MERGE_STATUS=0
+mkdir -p $ROOTDIR/images/tmp
+./scripts/kconfig/merge_config.sh arch/arm64/configs/defconfig arch/arm64/configs/lsdk.config $ROOTDIR/configs/linux/lx2k_additions.config > $MERGE_LOG.new 2>&1 || MERGE_STATUS=$?
+# names of temporary files differ on each run
+sed -i -E 's;\.tmp\.config\.[[:alnum:]]+;.tmp.config;g' $MERGE_LOG.new
+if [ $MERGE_STATUS -ne 0 ] || ! cmp -s $MERGE_LOG.new $MERGE_LOG; then
+	cat $MERGE_LOG.new
+else
+	echo "merge_config.sh: output is unchanged since the last run:" \
+		"`grep -c "is redefined by fragment" $MERGE_LOG.new || true` values redefined by fragments," \
+		"`grep -c "not in final .config" $MERGE_LOG.new || true` requested values not in final .config," \
+		"see $MERGE_LOG"
+fi
+mv $MERGE_LOG.new $MERGE_LOG
+if [ $MERGE_STATUS -ne 0 ]; then
+	echo "merge_config.sh failed with status $MERGE_STATUS"
+	exit $MERGE_STATUS
+fi
 make olddefconfig
 #make menuconfig
 make -j${PARALLEL} all #Image dtbs
@@ -585,7 +698,7 @@ mkimage -f kernel2160cex7.its kernel-lx2160acex7.itb
 \rm -rf $ROOTDIR/images/tmp/linux
 mkdir -p $ROOTDIR/images/tmp/linux
 mkdir -p $ROOTDIR/images/tmp/linux/boot/freescale
-make -j${PARALLEL} INSTALL_MOD_PATH=$ROOTDIR/images/tmp/linux/ INSTALL_MOD_STRIP=1 modules_install
+make -s -j${PARALLEL} INSTALL_MOD_PATH=$ROOTDIR/images/tmp/linux/ INSTALL_MOD_STRIP=1 modules_install
 cp $ROOTDIR/build/linux/arch/arm64/boot/Image $ROOTDIR/images/tmp/linux/boot
 cp $ROOTDIR/build/linux/arch/arm64/boot/Image.gz $ROOTDIR/images/tmp/linux/boot
 cp $ROOTDIR/build/linux/arch/arm64/boot/dts/freescale/fsl-lx216*.dtb $ROOTDIR/images/tmp/linux/boot/freescale/
@@ -657,7 +770,7 @@ if [[ $DISTRO == ubuntu ]]; then
 		echo Building Ubuntu rootfs
 
 		rm -f ubuntu-base.dl
-		wget -c -O ubuntu-base.dl "${UBUNTU_BASE_URL}"
+		wget -nv -c -O ubuntu-base.dl "${UBUNTU_BASE_URL}"
 
 		rm -rf rootfs
 		mkdir rootfs
@@ -684,10 +797,13 @@ echo "127.0.0.1 localhost" > /etc/hosts
 # configure apt proxy
 test -n "$APTPROXY" && printf 'Acquire::http { Proxy "%s"; }\n' $APTPROXY | tee -a /etc/apt/apt.conf.d/proxy || true
 
-apt-get update
-env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true LC_ALL=C LANGUAGE=C LANG=C apt-get dist-upgrade -y
+# The console is a terminal, on which apt and dpkg print progress indicators.
+# Avoid them for a shorter log: pipe the output, and don't let apt run dpkg in
+# a pseudo-terminal.
+apt-get update | cat
+env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true LC_ALL=C LANGUAGE=C LANG=C apt-get -o Dpkg::Use-Pty=0 dist-upgrade -y | cat
 env DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true LC_ALL=C LANGUAGE=C LANG=C \
-	apt-get install --no-install-recommends -y apt apt-utils bc busybox ethtool fdisk i2c-tools ifupdown iproute2 iptables iputils-ping isc-dhcp-client kmod less libatomic1 lm-sensors locales net-tools ntpdate openssh-server pciutils procps psmisc python3 sudo systemd-sysv tee-supplicant wget $EXTRA_PKGS
+	apt-get -o Dpkg::Use-Pty=0 install --no-install-recommends -y apt apt-utils bc busybox ethtool fdisk i2c-tools ifupdown iproute2 iptables iputils-ping isc-dhcp-client kmod less libatomic1 lm-sensors locales net-tools ntpdate openssh-server pciutils procps psmisc python3 sudo systemd-sysv tee-supplicant wget $EXTRA_PKGS | cat
 apt-get clean
 
 # set root password
@@ -906,6 +1022,13 @@ if [ -z "$ROOTFS" ] || [ ! -f "$ROOTDIR/images/tmp/$ROOTFS.ext4" ]; then
 fi
 ROOTFS_SIZE=$(stat -c "%s" $ROOTDIR/images/tmp/$ROOTFS.ext4)
 
+# catch magic bootstrap-rootfs option: stop after the distro rootfs was
+# generated, e.g. for CI to keep its generation apart from the first build
+if [ $# -ge 1 ] && [ "x$1" = "xbootstrap-rootfs" ]; then
+	echo "Distro rootfs is generated, skipping remaining build"
+	exit 0
+fi
+
 
 function build_dpdk() {
 	cd $ROOTDIR/build
@@ -921,9 +1044,9 @@ function build_dpdk() {
 
 	export DESTDIR="$ROOTDIR/images/tmp/dpdk"
 	mkdir -p $DESTDIR/usr/local/bin
-	find dpdk-build/examples -type f -executable -maxdepth 1 -exec install -v -m755 {} $DESTDIR/usr/local/bin/ \;
+	find dpdk-build/examples -type f -executable -maxdepth 1 -exec install -m755 {} $DESTDIR/usr/local/bin/ \;
 	aarch64-linux-gnu-strip --strip-unneeded $DESTDIR/usr/local/bin/*
-	meson install -C dpdk-build
+	meson install --quiet -C dpdk-build
 	install -v -m755 dpdk/nxp/dpaa2/dynamic_dpl.sh $DESTDIR/usr/local/bin/
 	install -v -m755 dpdk/nxp/dpaa2/destroy_dynamic_dpl.sh $DESTDIR/usr/local/bin/
 }
@@ -980,26 +1103,22 @@ function do_install_kernel() {
 	e2mkdir -G 0 -O 0 $FSIMG:boot/freescale
 	e2cp -v -G 0 -O 0 $ROOTDIR/images/tmp/linux/boot/freescale/fsl-lx216*.dtb $FSIMG:boot/freescale/
 
+	# copy modules with a single invocation each for all directories and all
+	# files, starting a process per file takes long
 	cd $ROOTDIR/images/tmp/linux/
-	for i in `find lib`; do
-		if [ -d $i ]; then
-			e2mkdir -G 0 -O 0 $FSIMG:usr/$i
-		fi
-		if [ -f $i ]; then
-			DIR=`dirname $i`
-			e2cp -v -G 0 -O 0 -p $ROOTDIR/images/tmp/linux/$i $FSIMG:usr/$DIR
-		fi
-	done
+	find lib -xtype d -printf "$FSIMG:usr/%p\\0" | xargs -0 e2mkdir -G 0 -O 0
+	# -p preserves mode and time, but also the owner: use fakeroot for root ownership
+	find lib -xtype f -print0 | fakeroot e2cp -v -0 -a -p -s $ROOTDIR/images/tmp/linux -d $FSIMG:usr
 }
 
 function do_install_restool() {
 	local FSIMG="$1"
 
 	echo "Installing restool to rootfs"
+	cd $ROOTDIR/build/restool/install/usr/bin
+	# -p preserves mode and time, but also the owner: use fakeroot for root ownership
+	fakeroot e2cp -p ls-append-dpl ls-main restool $FSIMG:/usr/bin/
 	cd $ROOTDIR/
-	e2cp -p -G 0 -O 0 $ROOTDIR/build/restool/install/usr/bin/ls-append-dpl $FSIMG:/usr/bin/
-	e2cp -p -G 0 -O 0 $ROOTDIR/build/restool/install/usr/bin/ls-main $FSIMG:/usr/bin/
-	e2cp -p -G 0 -O 0 $ROOTDIR/build/restool/install/usr/bin/restool $FSIMG:/usr/bin/
 	e2ln images/tmp/$ROOTFS.ext4:/usr/bin/ls-main /usr/bin/ls-addmux
 	e2ln images/tmp/$ROOTFS.ext4:/usr/bin/ls-main /usr/bin/ls-addni
 	e2ln images/tmp/$ROOTFS.ext4:/usr/bin/ls-main /usr/bin/ls-addsw
@@ -1039,7 +1158,7 @@ ROOTFS_IMG_SIZE=$(stat -c "%s" $ROOTDIR/images/tmp/$ROOTFS.img)
 # generate extlinux.conf after partition table, to pick up generated random partuuid
 do_generate_extlinux_conf $ROOTDIR/images/tmp/extlinux/extlinux.conf $ROOTDIR/images/tmp/$ROOTFS.img 1
 do_install_extlinux_conf $ROOTDIR/images/tmp/extlinux/extlinux.conf $ROOTDIR/images/tmp/$ROOTFS.ext4
-dd if=$ROOTDIR/images/tmp/$ROOTFS.ext4 of=$ROOTDIR/images/tmp/$ROOTFS.img bs=1M seek=64 conv=notrunc
+dd if=$ROOTDIR/images/tmp/$ROOTFS.ext4 of=$ROOTDIR/images/tmp/$ROOTFS.img bs=1M seek=64 conv=notrunc status=none
 
 # add default prefix for short DPL/DPC variables
 if [[ ! $DPL =~ / ]]; then
@@ -1079,14 +1198,14 @@ do_populate_bootimg_64M() {
 			echo "ERROR: PBL too large"
 			return 1
 		fi
-		dd if=$ROOTDIR/images/tmp/atf/bl2.pbl of=images/${IMG} bs=512 seek=8 conv=notrunc
+		dd if=$ROOTDIR/images/tmp/atf/bl2.pbl of=images/${IMG} bs=512 seek=8 conv=notrunc status=none
 	elif [ "${BOOTSOURCE}" = "xspi" ]; then
 		# RCW+PBI+BL2 at 0x0000000 (block 0x0000)
 		if [ $PBL_SIZE -gt $((1024*1024)) ]; then
 			echo "ERROR: PBL too large"
 			return 1
 		fi
-		dd if=$ROOTDIR/images/tmp/atf/bl2.pbl of=images/${IMG} bs=512 seek=0 conv=notrunc
+		dd if=$ROOTDIR/images/tmp/atf/bl2.pbl of=images/${IMG} bs=512 seek=0 conv=notrunc status=none
 	fi
 	do_layout_add pbl 0 ${PBL_SIZE}
 
@@ -1096,37 +1215,37 @@ do_populate_bootimg_64M() {
 		echo "ERROR: FIP too large"
 		return 1
 	fi
-	dd if=$ROOTDIR/images/tmp/atf/fip.bin of=images/${IMG} bs=512 seek=2048 conv=notrunc
+	dd if=$ROOTDIR/images/tmp/atf/fip.bin of=images/${IMG} bs=512 seek=2048 conv=notrunc status=none
 	do_layout_add fip 2048 ${FIP_SIZE}
 
 	# U-Boot environment at 0x0500000 (block 0x2800), redundant copy at 0x0510000 (block 0x2880)
-	dd if=/dev/zero of=images/${IMG} bs=512 seek=10240 conv=notrunc count=256
+	dd if=/dev/zero of=images/${IMG} bs=512 seek=10240 conv=notrunc count=256 status=none
 	do_layout_add env 10240 $((256*512))
 
 	# DDR PHY FIP at 0x0800000 (block 0x4000)
-	dd if=$ROOTDIR/images/tmp/atf/ddr_fip.bin of=images/${IMG} bs=512 seek=16384 conv=notrunc
+	dd if=$ROOTDIR/images/tmp/atf/ddr_fip.bin of=images/${IMG} bs=512 seek=16384 conv=notrunc status=none
 	do_layout_add ddr_fip 16384 $(stat -c "%s" $ROOTDIR/images/tmp/atf/ddr_fip.bin)
 
 	# Fuse header FIP at 0x0880000 (block 0x4400)
 	if [ "x$SECURE" == "xtrue" ]; then
-		dd if=$ROOTDIR/images/tmp/atf/fuse_fip.bin of=images/${IMG} bs=512 seek=17408 conv=notrunc
+		dd if=$ROOTDIR/images/tmp/atf/fuse_fip.bin of=images/${IMG} bs=512 seek=17408 conv=notrunc status=none
 		do_layout_add fuse_fip 17408 $(stat -c "%s" $ROOTDIR/images/tmp/atf/fuse_fip.bin)
 	fi
 
 	# DPAA2-MC at 0x0a00000 (block 0x5000)
-	dd if=${MC} of=images/${IMG} bs=512 seek=20480 conv=notrunc
+	dd if=${MC} of=images/${IMG} bs=512 seek=20480 conv=notrunc status=none
 	do_layout_add mc 20480 $(stat -c "%s" ${MC})
 
 	# DPAA2 DPL at 0x0d00000 (block 0x6800)
-	dd if=$ROOTDIR/build/mc-utils/config/${DPL} of=images/${IMG} bs=512 seek=26624 conv=notrunc
+	dd if=$ROOTDIR/build/mc-utils/config/${DPL} of=images/${IMG} bs=512 seek=26624 conv=notrunc status=none
 	do_layout_add dpl 26624 $(stat -c "%s" $ROOTDIR/build/mc-utils/config/${DPL})
 
 	# DPAA2 DPC at 0x0e00000 (block 0x7000)
-	dd if=$ROOTDIR/build/mc-utils/config/${DPC} of=images/${IMG} bs=512 seek=28672 conv=notrunc
+	dd if=$ROOTDIR/build/mc-utils/config/${DPC} of=images/${IMG} bs=512 seek=28672 conv=notrunc status=none
 	do_layout_add dpc 28672 $(stat -c "%s" $ROOTDIR/build/mc-utils/config/${DPC})
 
 	# DTB at 0x0f00000 (block 0x7800)
-	dd if=$ROOTDIR/images/tmp/linux/boot/${DEFAULT_FDT_FILE} of=images/${IMG} bs=512 seek=30720 conv=notrunc
+	dd if=$ROOTDIR/images/tmp/linux/boot/${DEFAULT_FDT_FILE} of=images/${IMG} bs=512 seek=30720 conv=notrunc status=none
 	do_layout_add dtb 30720 $(stat -c "%s" $ROOTDIR/images/tmp/linux/boot/${DEFAULT_FDT_FILE})
 
 	# Kernel at 0x1000000 (block 0x8000)
@@ -1135,7 +1254,7 @@ do_populate_bootimg_64M() {
 		echo "ERROR: Kernel too large"
 		return 1
 	fi
-	dd if=$ROOTDIR/build/linux/kernel-lx2160acex7.itb of=images/${IMG} bs=512 seek=32768 conv=notrunc
+	dd if=$ROOTDIR/build/linux/kernel-lx2160acex7.itb of=images/${IMG} bs=512 seek=32768 conv=notrunc status=none
 	do_layout_add kernel 32768 ${KERNEL_SIZE}
 }
 
@@ -1152,14 +1271,14 @@ do_populate_bootimg_4M() {
 			echo "ERROR: PBL too large"
 			return 1
 		fi
-		dd if=$ROOTDIR/images/tmp/atf/bl2.pbl of=images/${IMG} bs=512 seek=8 conv=notrunc
+		dd if=$ROOTDIR/images/tmp/atf/bl2.pbl of=images/${IMG} bs=512 seek=8 conv=notrunc status=none
 	elif [ "${BOOTSOURCE}" = "xspi" ]; then
 		# RCW+PBI+BL2 at 0x0000000 (block 0x0000)
 		if [ $PBL_SIZE -gt $((128*1024)) ]; then
 			echo "ERROR: PBL too large"
 			return 1
 		fi
-		dd if=$ROOTDIR/images/tmp/atf/bl2.pbl of=images/${IMG} bs=512 seek=0 conv=notrunc
+		dd if=$ROOTDIR/images/tmp/atf/bl2.pbl of=images/${IMG} bs=512 seek=0 conv=notrunc status=none
 	fi
 	do_layout_add pbl 0 ${PBL_SIZE}
 
@@ -1169,7 +1288,7 @@ do_populate_bootimg_4M() {
 		echo "ERROR: DDR FIP too large"
 		return 1
 	fi
-	dd if=$ROOTDIR/images/tmp/atf/ddr_fip.bin of=images/${IMG} bs=512 seek=256 conv=notrunc
+	dd if=$ROOTDIR/images/tmp/atf/ddr_fip.bin of=images/${IMG} bs=512 seek=256 conv=notrunc status=none
 	do_layout_add ddr_fip 256 ${DDR_FIP_SIZE}
 
 	# FIP (BL31+BL32+BL33) at 0x0040000 (block 0x200)
@@ -1178,11 +1297,11 @@ do_populate_bootimg_4M() {
 		echo "ERROR: FIP too large"
 		return 1
 	fi
-	dd if=$ROOTDIR/images/tmp/atf/fip.bin of=images/${IMG} bs=512 seek=512 conv=notrunc
+	dd if=$ROOTDIR/images/tmp/atf/fip.bin of=images/${IMG} bs=512 seek=512 conv=notrunc status=none
 	do_layout_add fip 512 ${FIP_SIZE}
 
 	# U-Boot environment at 0x01F0000 (block 0xf80)
-	dd if=/dev/zero of=images/${IMG} bs=512 seek=3968 conv=notrunc count=128
+	dd if=/dev/zero of=images/${IMG} bs=512 seek=3968 conv=notrunc count=128 status=none
 	do_layout_add env 3968 $((128*512))
 
 	# Fuse header FIP at 0x0200000 (block 0x1000)
@@ -1192,7 +1311,7 @@ do_populate_bootimg_4M() {
 			echo "ERROR: FUSE FIP too large"
 			return 1
 		fi
-		dd if=$ROOTDIR/images/tmp/atf/fuse_fip.bin of=images/${IMG} bs=512 seek=4096 conv=notrunc
+		dd if=$ROOTDIR/images/tmp/atf/fuse_fip.bin of=images/${IMG} bs=512 seek=4096 conv=notrunc status=none
 		do_layout_add fuse_fip 4096 ${FUSE_FIP_SIZE}
 	fi
 
@@ -1202,7 +1321,7 @@ do_populate_bootimg_4M() {
 		echo "ERROR: MC FW too large"
 		return 1
 	fi
-	dd if=${MC} of=images/${IMG} bs=512 seek=4352 conv=notrunc
+	dd if=${MC} of=images/${IMG} bs=512 seek=4352 conv=notrunc status=none
 	do_layout_add mc 4352 ${MC_SIZE}
 
 	# DTB at 0x03e0000 (block 0x1f00)
@@ -1211,19 +1330,19 @@ do_populate_bootimg_4M() {
 		echo "ERROR: DTB too large"
 		return 1
 	fi
-	dd if=$ROOTDIR/images/tmp/linux/boot/${DEFAULT_FDT_FILE} of=images/${IMG} bs=512 seek=7936 conv=notrunc
+	dd if=$ROOTDIR/images/tmp/linux/boot/${DEFAULT_FDT_FILE} of=images/${IMG} bs=512 seek=7936 conv=notrunc status=none
 	do_layout_add dtb 7936 ${DTB_SIZE}
 
 	# DPAA2-MC Signature at 0x03f9000 (block 0x1fc8)
-	dd if=/dev/zero of=images/${IMG} bs=512 seek=8136 conv=notrunc count=8
+	dd if=/dev/zero of=images/${IMG} bs=512 seek=8136 conv=notrunc count=8 status=none
 	do_layout_add mc_sig 8136 $((8*512))
 
 	# DPAA2 DPC Signature at 0x03fa000 (block 0x1fd0)
-	dd if=/dev/zero of=images/${IMG} bs=512 seek=8144 conv=notrunc count=8
+	dd if=/dev/zero of=images/${IMG} bs=512 seek=8144 conv=notrunc count=8 status=none
 	do_layout_add dpc_sig 8144 $((8*512))
 
 	# DPAA2 DPL Signature at 0x03fb000 (block 0x1fd8)
-	dd if=/dev/zero of=images/${IMG} bs=512 seek=8152 conv=notrunc count=8
+	dd if=/dev/zero of=images/${IMG} bs=512 seek=8152 conv=notrunc count=8 status=none
 	do_layout_add dpl_sig 8152 $((8*512))
 
 	# DPAA2 DPC at 0x03fc000 (block 0x1fe0)
@@ -1232,7 +1351,7 @@ do_populate_bootimg_4M() {
 		echo "ERROR: DPC too large"
 		return 1
 	fi
-	dd if=$ROOTDIR/build/mc-utils/config/${DPC} of=images/${IMG} bs=512 seek=8160 conv=notrunc
+	dd if=$ROOTDIR/build/mc-utils/config/${DPC} of=images/${IMG} bs=512 seek=8160 conv=notrunc status=none
 	do_layout_add dpc 8160 ${DPC_SIZE}
 
 	# DPAA2 DPL at 0x03fc800 (block 0x1fe4)
@@ -1241,7 +1360,7 @@ do_populate_bootimg_4M() {
 		echo "ERROR: DPL too large"
 		return 1
 	fi
-	dd if=$ROOTDIR/build/mc-utils/config/${DPL} of=images/${IMG} bs=512 seek=8164 conv=notrunc
+	dd if=$ROOTDIR/build/mc-utils/config/${DPL} of=images/${IMG} bs=512 seek=8164 conv=notrunc status=none
 	do_layout_add dpl 8164 ${DPL_SIZE}
 
 	# no Kernel
@@ -1326,11 +1445,11 @@ if [ "${BOOTSOURCE}" = "auto" ]; then
 	do_populate_bootimg_${FLASH_SIZE} "${IMG}" sdhc
 
 	# Copy boot image of flash size excluding MBR to rootfs image, making it bootable
-	dd if=images/${IMG} of=$ROOTDIR/images/tmp/$ROOTFS.img bs=512 seek=1 skip=1 count=$((${FLASH_SIZE%M}*1024*1024/512 - 1)) conv=notrunc
+	dd if=images/${IMG} of=$ROOTDIR/images/tmp/$ROOTFS.img bs=512 seek=1 skip=1 count=$((${FLASH_SIZE%M}*1024*1024/512 - 1)) conv=notrunc status=none
 
 	# Copy rootfs image as a file into boot image for eMMC installation
 	e2cp -G 0 -O 0 $ROOTDIR/images/tmp/$ROOTFS.img $ROOTDIR/images/tmp/boot.part:/emmc.img
-	dd if=$ROOTDIR/images/tmp/boot.part of=$ROOTDIR/images/${IMG} bs=1M seek=64
+	dd if=$ROOTDIR/images/tmp/boot.part of=$ROOTDIR/images/${IMG} bs=1M seek=64 status=none
 
 	IMAGES+=("images/${IMG}")
 fi
