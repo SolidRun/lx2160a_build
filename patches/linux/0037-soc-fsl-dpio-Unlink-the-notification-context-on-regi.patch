@@ -1,0 +1,63 @@
+From 96605e7557b7823287c954af9ceff9f95c00a8c6 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Sun, 13 Dec 2026 13:03:19 +0000
+Subject: [PATCH 37/37] soc: fsl: dpio: Unlink the notification context on
+ registration failure
+
+dpaa2_io_service_register() adds the notification context to the DPIO's
+list before enabling CDAN generation. If enabling fails, the error is
+returned with the context still on the list. Callers such as
+dpaa2_eth_setup_dpio() then free the channel that embeds the context,
+leaving a dangling list entry that later list operations write through.
+
+Remove the context from the list when enabling CDAN generation fails.
+
+Fixes: 780b626323d7 ("bus: fsl-mc: dpio: add the DPAA2 DPIO service interface")
+Assisted-by: LLM
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/soc/fsl/dpio/dpio-service.c | 20 ++++++++++++++++----
+ 1 file changed, 16 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/soc/fsl/dpio/dpio-service.c b/drivers/soc/fsl/dpio/dpio-service.c
+index 317ca50b0c2b..56969e60d0c0 100644
+--- a/drivers/soc/fsl/dpio/dpio-service.c
++++ b/drivers/soc/fsl/dpio/dpio-service.c
+@@ -299,6 +299,7 @@ int dpaa2_io_service_register(struct dpaa2_io *d,
+ {
+ 	struct device_link *link;
+ 	unsigned long irqflags;
++	int err;
+ 
+ 	d = service_select_by_cpu(d, ctx->desired_cpu);
+ 	if (!d)
+@@ -316,11 +317,22 @@ int dpaa2_io_service_register(struct dpaa2_io *d,
+ 	spin_unlock_irqrestore(&d->lock_notifications, irqflags);
+ 
+ 	/* Enable the generation of CDAN notifications */
+-	if (ctx->is_cdan)
+-		return qbman_swp_CDAN_set_context_enable(d->swp,
+-							 (u16)ctx->id,
+-							 ctx->qman64);
++	if (ctx->is_cdan) {
++		err = qbman_swp_CDAN_set_context_enable(d->swp,
++							(u16)ctx->id,
++							ctx->qman64);
++		if (err)
++			goto err_cdan_enable;
++	}
++
+ 	return 0;
++
++err_cdan_enable:
++	spin_lock_irqsave(&d->lock_notifications, irqflags);
++	list_del(&ctx->node);
++	spin_unlock_irqrestore(&d->lock_notifications, irqflags);
++
++	return err;
+ }
+ EXPORT_SYMBOL_GPL(dpaa2_io_service_register);
+ 
+-- 
+2.47.3
+
