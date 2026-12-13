@@ -77,6 +77,8 @@ function error() {
 	exit $status
 }
 trap error ERR
+# inherit the trap in functions and subshells
+set -E
 set -e
 
 mkdir -p build images
@@ -377,11 +379,12 @@ if [ $# -ge 1 ] && [ "x$1" = "xdownload" ]; then
 fi
 
 ###############################################################################
-# building sources
+# build steps, invoked from the build sequence below
 ###############################################################################
-echo "Building restool"
-cd $ROOTDIR/build/restool
-CC=${CROSS_COMPILE}gcc DESTDIR=./install prefix=/usr make install
+do_build_restool() {
+	cd $ROOTDIR/build/restool
+	CC=${CROSS_COMPILE}gcc DESTDIR=./install prefix=/usr make install
+}
 
 do_build_rcw() {
 	local BOARD_TARGETS="lx2160acex6_rev2 lx2160acex7 lx2160acex7_rev2 lx2162asom_rev2"
@@ -418,8 +421,6 @@ do_build_rcw() {
 	done
 	echo "$STATE" > "$STAMP"
 }
-echo "Building RCW"
-do_build_rcw
 
 do_build_uboot() {
 	local FRAGMENT=$ROOTDIR/images/tmp/uboot_runme_additions.config
@@ -443,8 +444,6 @@ do_build_uboot() {
 	make -j${PARALLEL}
 	make savedefconfig
 }
-echo "Build u-boot"
-do_build_uboot
 
 do_build_opteeos() {
 	rm -rf $ROOTDIR/images/tmp/optee
@@ -476,9 +475,6 @@ do_build_opteeos() {
 
 	cp out/arm-plat-ls/core/tee-pager_v2.bin $ROOTDIR/images/tmp/optee
 }
-
-echo "Building optee-os"
-do_build_opteeos
 
 do_build_atf() {
 	local UBOOT_BINARY=$ROOTDIR/build/u-boot/u-boot.bin
@@ -602,43 +598,41 @@ do_build_atf() {
 	fi
 }
 
-echo "Building atf"
-do_build_atf
+do_build_mcutils() {
+	cd $ROOTDIR/build/mc-utils
+	make -C config/
+}
 
-echo "Building mc-utils"
-cd $ROOTDIR/build/mc-utils
-make -C config/
+do_build_kernel() {
+	cd $ROOTDIR/build/linux
+	# The output of merge_config.sh is long, and the same on each run unless
+	# its inputs changed. Keep it in a file, to print it only when it differs
+	# from the last run, and a summary otherwise.
+	MERGE_LOG=$ROOTDIR/images/tmp/linux_merge_config.log
+	MERGE_STATUS=0
+	mkdir -p $ROOTDIR/images/tmp
+	./scripts/kconfig/merge_config.sh arch/arm64/configs/defconfig arch/arm64/configs/lsdk.config $ROOTDIR/configs/linux/lx2k_additions.config > $MERGE_LOG.new 2>&1 || MERGE_STATUS=$?
+	# names of temporary files differ on each run
+	sed -i -E 's;\.tmp\.config\.[[:alnum:]]+;.tmp.config;g' $MERGE_LOG.new
+	if [ $MERGE_STATUS -ne 0 ] || ! cmp -s $MERGE_LOG.new $MERGE_LOG; then
+		cat $MERGE_LOG.new
+	else
+		echo "merge_config.sh: output is unchanged since the last run:" \
+			"`grep -c "is redefined by fragment" $MERGE_LOG.new || true` values redefined by fragments," \
+			"`grep -c "not in final .config" $MERGE_LOG.new || true` requested values not in final .config," \
+			"see $MERGE_LOG"
+	fi
+	mv $MERGE_LOG.new $MERGE_LOG
+	if [ $MERGE_STATUS -ne 0 ]; then
+		echo "merge_config.sh failed with status $MERGE_STATUS"
+		exit $MERGE_STATUS
+	fi
+	make olddefconfig
+	#make menuconfig
+	make -j${PARALLEL} all #Image dtbs
+	KRELEASE=`make kernelrelease`
 
-echo "Building the kernel"
-cd $ROOTDIR/build/linux
-# The output of merge_config.sh is long, and the same on each run unless
-# its inputs changed. Keep it in a file, to print it only when it differs
-# from the last run, and a summary otherwise.
-MERGE_LOG=$ROOTDIR/images/tmp/linux_merge_config.log
-MERGE_STATUS=0
-mkdir -p $ROOTDIR/images/tmp
-./scripts/kconfig/merge_config.sh arch/arm64/configs/defconfig arch/arm64/configs/lsdk.config $ROOTDIR/configs/linux/lx2k_additions.config > $MERGE_LOG.new 2>&1 || MERGE_STATUS=$?
-# names of temporary files differ on each run
-sed -i -E 's;\.tmp\.config\.[[:alnum:]]+;.tmp.config;g' $MERGE_LOG.new
-if [ $MERGE_STATUS -ne 0 ] || ! cmp -s $MERGE_LOG.new $MERGE_LOG; then
-	cat $MERGE_LOG.new
-else
-	echo "merge_config.sh: output is unchanged since the last run:" \
-		"`grep -c "is redefined by fragment" $MERGE_LOG.new || true` values redefined by fragments," \
-		"`grep -c "not in final .config" $MERGE_LOG.new || true` requested values not in final .config," \
-		"see $MERGE_LOG"
-fi
-mv $MERGE_LOG.new $MERGE_LOG
-if [ $MERGE_STATUS -ne 0 ]; then
-	echo "merge_config.sh failed with status $MERGE_STATUS"
-	exit $MERGE_STATUS
-fi
-make olddefconfig
-#make menuconfig
-make -j${PARALLEL} all #Image dtbs
-KRELEASE=`make kernelrelease`
-
-cat > kernel2160cex7.its << EOF
+	cat > kernel2160cex7.its << EOF
 /dts-v1/;
 / {
 	description = "arm64 kernel, ramdisk and FDT blob";
@@ -694,33 +688,33 @@ cat > kernel2160cex7.its << EOF
 };		
 EOF
 
-mkimage -f kernel2160cex7.its kernel-lx2160acex7.itb
-\rm -rf $ROOTDIR/images/tmp/linux
-mkdir -p $ROOTDIR/images/tmp/linux
-mkdir -p $ROOTDIR/images/tmp/linux/boot/freescale
-make -s -j${PARALLEL} INSTALL_MOD_PATH=$ROOTDIR/images/tmp/linux/ INSTALL_MOD_STRIP=1 modules_install
-cp $ROOTDIR/build/linux/arch/arm64/boot/Image $ROOTDIR/images/tmp/linux/boot
-cp $ROOTDIR/build/linux/arch/arm64/boot/Image.gz $ROOTDIR/images/tmp/linux/boot
-cp $ROOTDIR/build/linux/arch/arm64/boot/dts/freescale/fsl-lx216*.dtb $ROOTDIR/images/tmp/linux/boot/freescale/
+	mkimage -f kernel2160cex7.its kernel-lx2160acex7.itb
+	\rm -rf $ROOTDIR/images/tmp/linux
+	mkdir -p $ROOTDIR/images/tmp/linux
+	mkdir -p $ROOTDIR/images/tmp/linux/boot/freescale
+	make -s -j${PARALLEL} INSTALL_MOD_PATH=$ROOTDIR/images/tmp/linux/ INSTALL_MOD_STRIP=1 modules_install
+	cp $ROOTDIR/build/linux/arch/arm64/boot/Image $ROOTDIR/images/tmp/linux/boot
+	cp $ROOTDIR/build/linux/arch/arm64/boot/Image.gz $ROOTDIR/images/tmp/linux/boot
+	cp $ROOTDIR/build/linux/arch/arm64/boot/dts/freescale/fsl-lx216*.dtb $ROOTDIR/images/tmp/linux/boot/freescale/
 
 
-# Build mdio-proxy kernel module
-if [[ -d ${ROOTDIR}/build/mdio-proxy-module ]]; then
-	cd "${ROOTDIR}/build/mdio-proxy-module"
+	# Build mdio-proxy kernel module
+	if [[ -d ${ROOTDIR}/build/mdio-proxy-module ]]; then
+		cd "${ROOTDIR}/build/mdio-proxy-module"
 
-	make -C "${ROOTDIR}/build/linux" CROSS_COMPILE="$CROSS_COMPILE" ARCH=arm64 M="$PWD" modules
-	install -v -m644 -D mdio-proxy.ko "${ROOTDIR}/images/tmp/linux/lib/modules/${KRELEASE}/kernel/extra/mdio-proxy.ko"
-fi
+		make -C "${ROOTDIR}/build/linux" CROSS_COMPILE="$CROSS_COMPILE" ARCH=arm64 M="$PWD" modules
+		install -v -m644 -D mdio-proxy.ko "${ROOTDIR}/images/tmp/linux/lib/modules/${KRELEASE}/kernel/extra/mdio-proxy.ko"
+	fi
 
-# regenerate modules dependencies
-depmod -b "${ROOTDIR}/images/tmp/linux" -F "${ROOTDIR}/build/linux/System.map" ${KRELEASE}
+	# regenerate modules dependencies
+	depmod -b "${ROOTDIR}/images/tmp/linux" -F "${ROOTDIR}/build/linux/System.map" ${KRELEASE}
+}
 
 function pkg_kernel() {
 # package kernel individually
 	rm -f "${ROOTDIR}/images/linux/linux.tar*"
 	cd "${ROOTDIR}/images/tmp/linux"; tar -c --owner=root:0 -f "${ROOTDIR}/images/linux-${REPO_PREFIX}.tar" boot/* lib/modules/*; cd "${ROOTDIR}"
 }
-pkg_kernel
 
 function pkg_kernel_headers() {
 	# Build external Linux Headers package for compiling modules
@@ -739,9 +733,8 @@ function pkg_kernel_headers() {
 	cd "${ROOTDIR}/images/tmp/linux-headers"
 	tar cpf "${ROOTDIR}/images/linux-headers-${REPO_PREFIX}.tar" *
 }
-pkg_kernel_headers
 
-if [[ $DISTRO == ubuntu ]]; then
+do_bootstrap_ubuntu() {
 	mkdir -p $ROOTDIR/build/ubuntu
 	cd $ROOTDIR/build/ubuntu
 
@@ -868,9 +861,9 @@ EOF
 	# export final rootfs for next steps
 	ROOTFS=ubuntu-core
 	cp --sparse=always $UBUNTU_VERSION.ext4 $ROOTDIR/images/tmp/$ROOTFS.ext4
-fi
+}
 
-if [[ $DISTRO == debian ]]; then
+do_bootstrap_debian() {
 	mkdir -p $ROOTDIR/build/debian
 	cd $ROOTDIR/build/debian
 
@@ -1014,21 +1007,7 @@ EOF
 	# export final rootfs for next steps
 	ROOTFS=debian
 	cp --sparse=always $DEBIAN_VERSION.ext4 $ROOTDIR/images/tmp/$ROOTFS.ext4
-fi
-
-if [ -z "$ROOTFS" ] || [ ! -f "$ROOTDIR/images/tmp/$ROOTFS.ext4" ]; then
-	echo "Internal Error: No rootfs was generated!"
-	exit 1
-fi
-ROOTFS_SIZE=$(stat -c "%s" $ROOTDIR/images/tmp/$ROOTFS.ext4)
-
-# catch magic bootstrap-rootfs option: stop after the distro rootfs was
-# generated, e.g. for CI to keep its generation apart from the first build
-if [ $# -ge 1 ] && [ "x$1" = "xbootstrap-rootfs" ]; then
-	echo "Distro rootfs is generated, skipping remaining build"
-	exit 0
-fi
-
+}
 
 function build_dpdk() {
 	cd $ROOTDIR/build
@@ -1056,6 +1035,52 @@ function pkg_dpdk() {
 	rm -f "${ROOTDIR}/images/dpdk.tar*"
 	cd "${ROOTDIR}/images/tmp/dpdk"; tar -c --owner=root:0 -f "${ROOTDIR}/images/dpdk-${REPO_PREFIX}.tar" *; cd "${ROOTDIR}"
 }
+
+###############################################################################
+# build sequence
+###############################################################################
+echo "Building restool"
+do_build_restool
+
+echo "Building RCW"
+do_build_rcw
+
+echo "Build u-boot"
+do_build_uboot
+
+echo "Building optee-os"
+do_build_opteeos
+
+echo "Building atf"
+do_build_atf
+
+echo "Building mc-utils"
+do_build_mcutils
+
+echo "Building the kernel"
+do_build_kernel
+pkg_kernel
+pkg_kernel_headers
+
+if [[ $DISTRO == ubuntu ]]; then
+	do_bootstrap_ubuntu
+fi
+if [[ $DISTRO == debian ]]; then
+	do_bootstrap_debian
+fi
+
+if [ -z "$ROOTFS" ] || [ ! -f "$ROOTDIR/images/tmp/$ROOTFS.ext4" ]; then
+	echo "Internal Error: No rootfs was generated!"
+	exit 1
+fi
+ROOTFS_SIZE=$(stat -c "%s" $ROOTDIR/images/tmp/$ROOTFS.ext4)
+
+# catch magic bootstrap-rootfs option: stop after the distro rootfs was
+# generated, e.g. for CI to keep its generation apart from the first build
+if [ $# -ge 1 ] && [ "x$1" = "xbootstrap-rootfs" ]; then
+	echo "Distro rootfs is generated, skipping remaining build"
+	exit 0
+fi
 
 echo "Building DPDK"
 build_dpdk
