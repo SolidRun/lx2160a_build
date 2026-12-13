@@ -133,19 +133,35 @@ jobs:
           # Build matrix: runme.sh is invoked once for each combination of the values of an entry,
           # in sequence within this step. Keys are configuration variables of runme.sh,
           # combinations are generated with the first key varying slowest.
+          # With CPU_REVISION 1 the rcw for SerDes 1 protocols 18 and 20 exceeds the maximum size
+          # for BOOTSOURCE auto. Those are built for each fixed boot source instead.
           BUILD_MATRIX: |
             [
               {
-                "TARGET": ["LX2160A_CEX7_HONEYCOMB_4_5_2", "LX2160A_CEX7_HONEYCOMB_8_5_2", "LX2160A_CEX7_HONEYCOMB_20_5_2"],
+                "TARGET": ["LX2160A_CEX7_HONEYCOMB_4_5_2", "LX2160A_CEX7_HONEYCOMB_8_5_2"],
                 "DDR_SPEED": [2400, 2600, 2900],
                 "CPU_REVISION": [1, 2],
                 "BOOTFLASH": ["primary", "secondary"],
                 "BOOTSOURCE": "auto",
                 "BUS_SPEED": 700
               }, {
-                "TARGET": ["LX2160A_CEX7_CLEARFOG-CX_4_5_2", "LX2160A_CEX7_CLEARFOG-CX_8_5_2", "LX2160A_CEX7_CLEARFOG-CX_18_5_2", "LX2160A_CEX7_CLEARFOG-CX_20_5_2"],
+                "TARGET": "LX2160A_CEX7_HONEYCOMB_20_5_2",
+                "DDR_SPEED": [2400, 2600, 2900],
+                "CPU_REVISION": 2,
+                "BOOTFLASH": ["primary", "secondary"],
+                "BOOTSOURCE": "auto",
+                "BUS_SPEED": 700
+              }, {
+                "TARGET": ["LX2160A_CEX7_CLEARFOG-CX_4_5_2", "LX2160A_CEX7_CLEARFOG-CX_8_5_2"],
                 "DDR_SPEED": [2400, 2600, 2900],
                 "CPU_REVISION": [1, 2],
+                "BOOTFLASH": ["primary", "secondary"],
+                "BOOTSOURCE": "auto",
+                "BUS_SPEED": 700
+              }, {
+                "TARGET": ["LX2160A_CEX7_CLEARFOG-CX_18_5_2", "LX2160A_CEX7_CLEARFOG-CX_20_5_2"],
+                "DDR_SPEED": [2400, 2600, 2900],
+                "CPU_REVISION": 2,
                 "BOOTFLASH": ["primary", "secondary"],
                 "BOOTSOURCE": "auto",
                 "BUS_SPEED": 700
@@ -160,6 +176,19 @@ jobs:
                 "TARGET": "LX2160A_CEX7_CLEARFOG-CX_18_5_2",
                 "DDR_SPEED": [2400, 2600, 2900],
                 "CPU_REVISION": [1, 2],
+                "BOOTSOURCE": ["sdhc1", "sdhc2", "xspi"],
+                "BUS_SPEED": 700
+              }, {
+                "TARGET": ["LX2160A_CEX7_HONEYCOMB_20_5_2", "LX2160A_CEX7_CLEARFOG-CX_20_5_2"],
+                "DDR_SPEED": [2400, 2600, 2900],
+                "CPU_REVISION": 1,
+                "BOOTFLASH": "secondary",
+                "BOOTSOURCE": "xspi",
+                "BUS_SPEED": 700
+              }, {
+                "TARGET": ["LX2160A_CEX7_HONEYCOMB_20_5_2", "LX2160A_CEX7_CLEARFOG-CX_20_5_2"],
+                "DDR_SPEED": [2400, 2600, 2900],
+                "CPU_REVISION": 1,
                 "BOOTSOURCE": ["sdhc1", "sdhc2", "xspi"],
                 "BUS_SPEED": 700
               }, {

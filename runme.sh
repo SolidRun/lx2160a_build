@@ -172,6 +172,7 @@ case "${TARGET}" in
 		OPTEE_PLATFORM=ls-lx2160ardb
 		UBOOT_DEFCONFIG=lx2160acex7_tfa_defconfig
 		UBOOT_FDT=fsl-lx2160a-honeycomb
+		RCW_BOARD=CLEARFOG-CX
 	;;
 	LX2160A_CEX7_HALF-TWINS_8S_9_2)
 		ATF_PLATFORM=lx2160acex7
