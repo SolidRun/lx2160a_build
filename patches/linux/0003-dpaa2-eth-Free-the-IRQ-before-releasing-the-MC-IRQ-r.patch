@@ -1,7 +1,7 @@
-From c4dfe69528587ca1802618f5cb00ae15b424c318 Mon Sep 17 00:00:00 2001
+From 320eb07691b6520aaf6a32b5ed58e702fb005f0b Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 8 Dec 2026 14:13:21 +0000
-Subject: [PATCH 31/32] dpaa2-eth: Free the IRQ before releasing the MC IRQ
+Subject: [PATCH 03/12] dpaa2-eth: Free the IRQ before releasing the MC IRQ
  resources
 
 The IRQ was requested with devm_request_threaded_irq().
@@ -20,10 +20,10 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 8 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-index 764d2a09668f..c5f8e1d97508 100644
+index bb3c55d84d89..19427e16df11 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-@@ -5037,10 +5037,12 @@ static int dpaa2_eth_probe(struct fsl_mc_device *dpni_dev)
+@@ -5036,10 +5036,12 @@ static int dpaa2_eth_probe(struct fsl_mc_device *dpni_dev)
  err_dl_trap_register:
  	dpaa2_eth_dl_free(priv);
  err_dl_register:
@@ -38,7 +38,7 @@ index 764d2a09668f..c5f8e1d97508 100644
  err_poll_thread:
  	dpaa2_eth_disconnect_mac(priv);
  err_connect_mac:
-@@ -5097,10 +5099,12 @@ static void dpaa2_eth_remove(struct fsl_mc_device *ls_dev)
+@@ -5096,10 +5098,12 @@ static void dpaa2_eth_remove(struct fsl_mc_device *ls_dev)
  	dpaa2_eth_dl_traps_unregister(priv);
  	dpaa2_eth_dl_free(priv);
  

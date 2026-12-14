@@ -1,7 +1,7 @@
-From 2a6c3156234769a39afdc4f925369824dec965fb Mon Sep 17 00:00:00 2001
+From ef5b38b7ad2d90538ddd72e5aa425d1ce671ed96 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 8 Dec 2026 14:13:21 +0000
-Subject: [PATCH 32/32] dpaa2-switch: Free the IRQ before releasing the MC IRQ
+Subject: [PATCH 04/12] dpaa2-switch: Free the IRQ before releasing the MC IRQ
  resources
 
 The IRQ was requested with devm_request_threaded_irq().
@@ -20,10 +20,10 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 2 insertions(+)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-index acf7f8eb7f95..44233ccfd54a 100644
+index fe8ac5e85259..8e76e59a54db 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-@@ -1628,6 +1628,7 @@ static void dpaa2_switch_teardown_irqs(struct fsl_mc_device *sw_dev)
+@@ -1830,6 +1830,7 @@ static void dpaa2_switch_teardown_irqs(struct fsl_mc_device *sw_dev)
  {
  	struct device *dev = &sw_dev->dev;
  	struct ethsw_core *ethsw = dev_get_drvdata(dev);
@@ -31,7 +31,7 @@ index acf7f8eb7f95..44233ccfd54a 100644
  	int err;
  
  	err = dpsw_set_irq_enable(ethsw->mc_io, 0, ethsw->dpsw_handle,
-@@ -1635,6 +1636,7 @@ static void dpaa2_switch_teardown_irqs(struct fsl_mc_device *sw_dev)
+@@ -1837,6 +1838,7 @@ static void dpaa2_switch_teardown_irqs(struct fsl_mc_device *sw_dev)
  	if (err)
  		dev_err(dev, "dpsw_set_irq_enable err %d\n", err);
  

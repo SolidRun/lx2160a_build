@@ -1,7 +1,7 @@
-From b922c1a7e474c3cd74ad2db151ccf50a7332da6a Mon Sep 17 00:00:00 2001
+From 82c81122f1c6514d69e85157b6c93477e5ad1482 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Thu, 15 Oct 2026 23:10:16 +0200
-Subject: [PATCH 27/30] net: phy: mscc: don't disable polarity correction in
+Subject: [PATCH 01/12] net: phy: mscc: don't disable polarity correction in
  forced mdi modes
 
 Polarity correction and MDI-X are distinct features. MDI-X swaps pairs
@@ -24,7 +24,7 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 2 deletions(-)
 
 diff --git a/drivers/net/phy/mscc/mscc_main.c b/drivers/net/phy/mscc/mscc_main.c
-index 2b9fb8a675a6..3eedb0b2a8a7 100644
+index e8b0f6437795..95ff53b53152 100644
 --- a/drivers/net/phy/mscc/mscc_main.c
 +++ b/drivers/net/phy/mscc/mscc_main.c
 @@ -231,11 +231,9 @@ static int vsc85xx_mdix_set(struct phy_device *phydev, u8 mdix)

@@ -1,7 +1,7 @@
-From f81030cd1b791bb83019e09e6dc0f3d49ddcc94f Mon Sep 17 00:00:00 2001
+From c3cd1618dd3e51300694ff5e1911d5b8e61df43b Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 8 Dec 2026 13:22:56 +0000
-Subject: [PATCH 30/30] net: dpaa2-mac: fix serdes phy leak on connect failure
+Subject: [PATCH 02/12] net: dpaa2-mac: fix serdes phy leak on connect failure
  and disconnect
 
 dpaa2_mac_connect() gets and initializes the SerDes phy. It does not

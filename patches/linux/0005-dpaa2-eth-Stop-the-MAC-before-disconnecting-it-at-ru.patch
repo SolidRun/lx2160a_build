@@ -1,7 +1,8 @@
-From 8593ef63d55e586337ff9ed6001bb0de4faaeb36 Mon Sep 17 00:00:00 2001
+From a2e21df53f9df29d5b4a57db5b3c2907d19d4217 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 8 Dec 2026 14:29:39 +0000
-Subject: [PATCH 35/35] dpaa2-eth: Stop the MAC before disconnecting it at runtime
+Subject: [PATCH 05/12] dpaa2-eth: Stop the MAC before disconnecting it at
+ runtime
 
 The "endpoint changed" IRQ handler connects and disconnects the MAC
 without regard to the state of the netdev. dpaa2_mac_start() and
@@ -25,10 +26,10 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 12 insertions(+)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-index c5f8e1d97508..8870f53d4e8a 100644
+index 19427e16df11..0ee0b566be69 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-@@ -4701,10 +4701,17 @@ static int dpaa2_eth_connect_mac(struct dpaa2_eth_priv *priv)
+@@ -4698,10 +4698,17 @@ static int dpaa2_eth_connect_mac(struct dpaa2_eth_priv *priv)
  		}
  	}
  
@@ -46,7 +47,7 @@ index c5f8e1d97508..8870f53d4e8a 100644
  	return 0;
  
  err_close_mac:
-@@ -4720,11 +4727,16 @@ static void dpaa2_eth_disconnect_mac(struct dpaa2_eth_priv *priv)
+@@ -4717,11 +4724,16 @@ static void dpaa2_eth_disconnect_mac(struct dpaa2_eth_priv *priv)
  {
  	struct dpaa2_mac *mac;
  
@@ -64,5 +65,5 @@ index c5f8e1d97508..8870f53d4e8a 100644
  		return;
  
 -- 
-2.53.0
+2.47.3
 

@@ -1,7 +1,8 @@
-From f0d44249c709dc50b8a8f1561ebc7fa266389747 Mon Sep 17 00:00:00 2001
+From 7f4e6d99b86dd76ae92e64f82e5580c849c72ea4 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 8 Dec 2026 14:29:39 +0000
-Subject: [PATCH 36/36] dpaa2-switch: Stop the MAC before disconnecting it at runtime
+Subject: [PATCH 06/12] dpaa2-switch: Stop the MAC before disconnecting it at
+ runtime
 
 The "endpoint changed" IRQ handler connects and disconnects the MAC
 without regard to the state of the port netdev. dpaa2_mac_start() and
@@ -23,10 +24,10 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 10 insertions(+)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-index 44233ccfd54a..7f609a1dbb95 100644
+index 8e76e59a54db..759b49e6e820 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-@@ -1480,10 +1480,15 @@ static int dpaa2_switch_port_connect_mac(struct ethsw_port_priv *port_priv)
+@@ -1682,10 +1682,15 @@ static int dpaa2_switch_port_connect_mac(struct ethsw_port_priv *port_priv)
  		}
  	}
  
@@ -42,7 +43,7 @@ index 44233ccfd54a..7f609a1dbb95 100644
  	return 0;
  
  err_close_mac:
-@@ -1499,11 +1504,16 @@ static void dpaa2_switch_port_disconnect_mac(struct ethsw_port_priv *port_priv)
+@@ -1701,11 +1706,16 @@ static void dpaa2_switch_port_disconnect_mac(struct ethsw_port_priv *port_priv)
  {
  	struct dpaa2_mac *mac;
  
