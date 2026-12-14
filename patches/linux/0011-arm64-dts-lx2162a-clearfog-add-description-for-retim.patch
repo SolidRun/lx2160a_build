@@ -1,0 +1,51 @@
+From 4dec33e5c9d96872d6a108c761d8b9ab949814d0 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Mon, 14 Dec 2026 12:16:11 +0000
+Subject: [PATCH 11/12] arm64: dts: lx2162a-clearfog: add description for
+ retimer
+
+LX2162A Clearfog has a retimer on 2x SFP+ connectors.
+Add a node for the retimer and link it to the appropriate mac nodes.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ .../boot/dts/freescale/fsl-lx2162a-clearfog.dts  | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/freescale/fsl-lx2162a-clearfog.dts b/arch/arm64/boot/dts/freescale/fsl-lx2162a-clearfog.dts
+index 63f161610caa..823f44495a47 100644
+--- a/arch/arm64/boot/dts/freescale/fsl-lx2162a-clearfog.dts
++++ b/arch/arm64/boot/dts/freescale/fsl-lx2162a-clearfog.dts
+@@ -256,7 +256,11 @@ &ethernet_phy0 {
+ &i2c2 {
+ 	status = "okay";
+ 
+-	/* retimer@18 */
++	retimer: retimer@18 {
++		compatible = "ti,ds250df410";
++		reg = <0x18>;
++		#phy-cells = <1>;
++	};
+ 
+ 	i2c-mux@70 {
+ 		compatible = "nxp,pca9546";
+@@ -371,6 +375,16 @@ &serdes_1 {
+ 	status = "okay";
+ };
+ 
++&serdes_1_lane_e {
++	phys = <&retimer 0>, <&retimer 1>;
++	phy-names = "tx", "rx";
++};
++
++&serdes_1_lane_f {
++	phys = <&retimer 2>, <&retimer 3>;
++	phy-names = "tx", "rx";
++};
++
+ &serdes_2 {
+ 	status = "okay";
+ };
+-- 
+2.47.3
+
