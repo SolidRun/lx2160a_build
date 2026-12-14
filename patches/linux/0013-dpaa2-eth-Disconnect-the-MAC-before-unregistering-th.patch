@@ -1,0 +1,65 @@
+From 26152de871640508cb0ed0ea64960d1ef6e4cfc9 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Mon, 14 Dec 2026 19:52:17 +0100
+Subject: [PATCH 13/14] dpaa2-eth: Disconnect the MAC before unregistering the
+ netdev
+
+Commit 9ccc6e0c8959 ("dpaa2-eth: unregister the netdev before
+disconnecting from the PHY") made the remove path unregister the netdev
+first, so that the stop callback stops phylink before it is destroyed.
+
+This is no longer needed, as dpaa2_eth_disconnect_mac() now stops a
+running MAC itself.
+
+It also has a side effect. phylib creates the "phydev" and
+"attached_dev" sysfs links when a PHY is attached to a registered
+netdev, and removes them on detach. A MAC connected by the "endpoint
+changed" IRQ handler has these links. On remove the PHY is detached
+after the sysfs directory of the netdev is gone, which triggers a
+warning:
+
+  kernfs: can not remove 'phydev', no directory
+
+Return to the original order: disconnect the MAC, then unregister the
+netdev.
+
+Fixes: 9ccc6e0c8959 ("dpaa2-eth: unregister the netdev before disconnecting from the PHY")
+Assisted-by: LLM
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
+index 0ee0b566be69..54984bcb99cb 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
+@@ -5104,12 +5104,6 @@ static void dpaa2_eth_remove(struct fsl_mc_device *ls_dev)
+ 	dpaa2_dbg_remove(priv);
+ #endif
+ 
+-	unregister_netdev(net_dev);
+-
+-	dpaa2_eth_dl_port_del(priv);
+-	dpaa2_eth_dl_traps_unregister(priv);
+-	dpaa2_eth_dl_free(priv);
+-
+ 	if (priv->do_link_poll) {
+ 		kthread_stop(priv->poll_thread);
+ 	} else {
+@@ -5118,6 +5112,12 @@ static void dpaa2_eth_remove(struct fsl_mc_device *ls_dev)
+ 	}
+ 
+ 	dpaa2_eth_disconnect_mac(priv);
++	unregister_netdev(net_dev);
++
++	dpaa2_eth_dl_port_del(priv);
++	dpaa2_eth_dl_traps_unregister(priv);
++	dpaa2_eth_dl_free(priv);
++
+ 	dpaa2_eth_free_rings(priv);
+ 	free_percpu(priv->fd);
+ 	free_percpu(priv->sgt_cache);
+-- 
+2.53.1
+

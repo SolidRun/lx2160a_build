@@ -1,0 +1,44 @@
+From 2a68159e6187efe69a13339f3401223b3ce567cd Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Mon, 14 Dec 2026 19:52:17 +0100
+Subject: [PATCH 14/14] dpaa2-switch: Disconnect the MACs before unregistering
+ the netdevs
+
+phylib creates the "phydev" and "attached_dev" sysfs links when a PHY is
+attached to a registered netdev, and removes them on detach. A MAC
+connected by the "endpoint changed" IRQ handler has these links.
+
+On remove the port netdevs are unregistered first, which deletes their
+sysfs directories. The later PHY detach then triggers a warning:
+
+  kernfs: can not remove 'phydev', no directory
+
+dpaa2_switch_port_disconnect_mac() stops a running MAC itself, so the
+stop callback is not needed for that.
+
+Disconnect the MACs of all ports before unregistering the netdevs.
+
+Fixes: 84cba72956fd ("dpaa2-switch: integrate the MAC endpoint support")
+Assisted-by: LLM
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+index 759b49e6e820..8eedb1ccfe83 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+@@ -3990,6 +3990,9 @@ static void dpaa2_switch_remove(struct fsl_mc_device *sw_dev)
+ 
+ 	dpsw_disable(ethsw->mc_io, 0, ethsw->dpsw_handle);
+ 
++	for (i = 0; i < ethsw->sw_attr.num_ifs; i++)
++		dpaa2_switch_port_disconnect_mac(ethsw->ports[i]);
++
+ 	/* Unregister all the netdevs so that they are brought down and the
+ 	 * shared NAPI instances gets disabled.
+ 	 */
+-- 
+2.53.1
+
