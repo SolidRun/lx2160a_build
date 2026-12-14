@@ -17,6 +17,15 @@ This document provides development resources only.
 Kernel modules can be built using the "linux-headers" package for a specific image.
 It is available in the same place as binary images on [our website](https://images.solid-run.com/LX2k/lx2160a_build).
 
+The image running on a system can be identified by `uname -v`,
+which starts with the short commit hash of this repository that the image was built from:
+
+    # uname -v
+    #54e7036 SMP PREEMPT Sun Dec 13 13:43:39 UTC 2026
+
+The matching package for this example is `linux-headers-54e7036.tar`.
+A suffix `-dirty` after the hash indicates a build from a locally modified source tree, with no published package.
+
 ### Preparations for Cross-Build on x86_64 Host
 
 Modules should be compiled in the same environment as the original images:
@@ -146,6 +155,9 @@ For example:
 - `SHALLOW`: enable shallow git clone to save space and bandwidth
   - `false` (default)
   - `true`
+- `GIT_CACHE_DIR`: directory caching the unpatched git repositories, to avoid cloning from the internet
+  - unset: disabled (default)
+  - Entries are created on first use, as `<component>-<version>.git`. Remove an entry to fetch it again.
 - `CCACHE_DISABLE`: compiler cache, stored in `.ccache/`
   - `1`: disabled (default)
   - `0`: enabled (effective only when toolchain on the path links to ccache)
@@ -171,6 +183,9 @@ For example:
   - `350M` (default)
   - arbitrary sizes supported in unit `M`, 350M recommended minimum
 - `APTPROXY`: specify url to a local apt cache, e.g. apt-cacher-ng
+- `SOURCE_DATE_EPOCH`: build date embedded in binaries, in seconds since the epoch
+  - unset: time of invocation (default)
+  - fixed value, e.g. `$(date +%s)` taken once: same timestamps across invocations, avoids relinking unchanged components
 
 ## Customize
 

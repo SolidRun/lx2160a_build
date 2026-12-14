@@ -1,6 +1,7 @@
 build/
 images/
 .ccache/
+.gitcache/
 *.swp
 
 # vscode

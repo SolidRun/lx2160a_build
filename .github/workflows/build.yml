@@ -7,6 +7,12 @@ on:
     branches: [ "develop-upstream" ]
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
+    inputs:
+      ignore_cache:
+        description: 'Skip restoring cache from previous builds'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   prepare_container:
@@ -16,7 +22,7 @@ jobs:
       gid: ${{ steps.uid_step.outputs.groupid }}
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Get user id/group
         id: uid_step
@@ -25,19 +31,19 @@ jobs:
           echo "groupid=$(id -g)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
         with:
           buildkitd-config: /etc/docker/cibuilder.toml
 
       - name: Login to Docker Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ciserver.ci:5000
           username: ${{ secrets.CI_CACHE_REGISTRY_LOGIN }}
           password: ${{ secrets.CI_CACHE_REGISTRY_PASSWORD }}
 
       - name: Build and push
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: docker
           push: true
@@ -53,19 +59,26 @@ jobs:
     timeout-minutes: 10
     outputs:
       build_date: ${{ steps.tag_step.outputs.build_date }}
+      build_epoch: ${{ steps.tag_step.outputs.build_epoch }}
+      build_ref: ${{ steps.tag_step.outputs.build_ref }}
       build_rev: ${{ steps.tag_step.outputs.build_rev }}
       build_tag: ${{ steps.tag_step.outputs.build_date }}-${{ steps.tag_step.outputs.build_rev }}
     steps:
       - name: Checkout pull-request
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Get build tag
         shell: bash {0}
         id: tag_step
         run: |
-          build_date=$(date +%Y-%m-%d)
+          # one timestamp for the whole workflow run: build tag and dates embedded in binaries
+          build_epoch=$(date +%s)
+          build_date=$(date -d "@$build_epoch" +%Y-%m-%d)
+          build_ref="${GITHUB_REF}"
           build_rev=$(git rev-parse --short HEAD)
           echo "build_date=$build_date" >> "$GITHUB_OUTPUT"
+          echo "build_epoch=$build_epoch" >> "$GITHUB_OUTPUT"
+          echo "build_ref=$build_ref" >> "$GITHUB_OUTPUT"
           echo "build_rev=$build_rev" >> "$GITHUB_OUTPUT"
 
   build:
@@ -82,41 +95,178 @@ jobs:
         options: --user "${{ needs.prepare_container.outputs.uid }}:${{ needs.prepare_container.outputs.gid }}"
     outputs:
       local_artifacts_path: ${{ steps.store_path.outputs.local_artifacts_path }}
+    env:
+      # same build date for all invocations of runme.sh
+      SOURCE_DATE_EPOCH: ${{ needs.info.outputs.build_epoch }}
+      # enable compiler cache, stored in .ccache
+      CCACHE_DISABLE: "0"
+      # clone unpatched git repositories from a local cache, created on first use
+      GIT_CACHE_DIR: .gitcache
+      # directories kept across builds of this branch, all stored in a single cache archive
+      CACHE_PATHS: |
+        .ccache
+        .gitcache
     steps:
       - name: Checkout pull-request version of lx2160a_build
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
+      - name: Fetch cache from server
+        if: ${{ !inputs.ignore_cache }}
+        uses: tespkg/actions-cache/restore@v1
+        with:
+          endpoint: ciserver.ci
+          port: 9000
+          insecure: true
+          accessKey: ${{ secrets.CI_CACHE_MINIO_ACCESS }}
+          secretKey: ${{ secrets.CI_CACHE_MINIO_SECRET }}
+          bucket: cicache
+          use-fallback: false
+          key: ${{ github.repository }}/develop-upstream
+          path: ${{ env.CACHE_PATHS }}
 
       - name: Build
         shell: bash {0}
+        env:
+          # options common to all configurations
+          SHALLOW: true
+          CPU_SPEED: 2000
+          # Build matrix: runme.sh is invoked once for each combination of the values of an entry,
+          # in sequence within this step. Keys are configuration variables of runme.sh,
+          # combinations are generated with the first key varying slowest.
+          # With CPU_REVISION 1 the rcw for SerDes 1 protocols 18 and 20 exceeds the maximum size
+          # for BOOTSOURCE auto. Those are built for each fixed boot source instead.
+          BUILD_MATRIX: |
+            [
+              {
+                "TARGET": ["LX2160A_CEX7_HONEYCOMB_4_5_2", "LX2160A_CEX7_HONEYCOMB_8_5_2"],
+                "DDR_SPEED": [2400, 2600, 2900],
+                "CPU_REVISION": [1, 2],
+                "BOOTFLASH": ["primary", "secondary"],
+                "BOOTSOURCE": "auto",
+                "BUS_SPEED": 700
+              }, {
+                "TARGET": "LX2160A_CEX7_HONEYCOMB_20_5_2",
+                "DDR_SPEED": [2400, 2600, 2900],
+                "CPU_REVISION": 2,
+                "BOOTFLASH": ["primary", "secondary"],
+                "BOOTSOURCE": "auto",
+                "BUS_SPEED": 700
+              }, {
+                "TARGET": ["LX2160A_CEX7_CLEARFOG-CX_4_5_2", "LX2160A_CEX7_CLEARFOG-CX_8_5_2"],
+                "DDR_SPEED": [2400, 2600, 2900],
+                "CPU_REVISION": [1, 2],
+                "BOOTFLASH": ["primary", "secondary"],
+                "BOOTSOURCE": "auto",
+                "BUS_SPEED": 700
+              }, {
+                "TARGET": ["LX2160A_CEX7_CLEARFOG-CX_18_5_2", "LX2160A_CEX7_CLEARFOG-CX_20_5_2"],
+                "DDR_SPEED": [2400, 2600, 2900],
+                "CPU_REVISION": 2,
+                "BOOTFLASH": ["primary", "secondary"],
+                "BOOTSOURCE": "auto",
+                "BUS_SPEED": 700
+              }, {
+                "TARGET": "LX2160A_CEX7_CLEARFOG-CX_18_5_2",
+                "DDR_SPEED": [2400, 2600, 2900],
+                "CPU_REVISION": [1, 2],
+                "BOOTFLASH": "secondary",
+                "BOOTSOURCE": "xspi",
+                "BUS_SPEED": 700
+              }, {
+                "TARGET": "LX2160A_CEX7_CLEARFOG-CX_18_5_2",
+                "DDR_SPEED": [2400, 2600, 2900],
+                "CPU_REVISION": [1, 2],
+                "BOOTSOURCE": ["sdhc1", "sdhc2", "xspi"],
+                "BUS_SPEED": 700
+              }, {
+                "TARGET": ["LX2160A_CEX7_HONEYCOMB_20_5_2", "LX2160A_CEX7_CLEARFOG-CX_20_5_2"],
+                "DDR_SPEED": [2400, 2600, 2900],
+                "CPU_REVISION": 1,
+                "BOOTFLASH": "secondary",
+                "BOOTSOURCE": "xspi",
+                "BUS_SPEED": 700
+              }, {
+                "TARGET": ["LX2160A_CEX7_HONEYCOMB_20_5_2", "LX2160A_CEX7_CLEARFOG-CX_20_5_2"],
+                "DDR_SPEED": [2400, 2600, 2900],
+                "CPU_REVISION": 1,
+                "BOOTSOURCE": ["sdhc1", "sdhc2", "xspi"],
+                "BUS_SPEED": 700
+              }, {
+                "DDR_SPEED": [2400, 2600, 2900],
+                "TARGET": ["LX2160A_CEX7_HALF-TWINS_8S_9_2"],
+                "CPU_REVISION": 2,
+                "BOOTSOURCE": "auto",
+                "BUS_SPEED": 700
+              }, {
+                "TARGET": ["LX2162A_SOM_CLEARFOG_3_9_0", "LX2162A_SOM_CLEARFOG_18_9_0"],
+                "DDR_SPEED": 2900,
+                "CPU_REVISION": 2,
+                "BOOTSOURCE": "auto",
+                "BUS_SPEED": 650
+              }
+            ]
         run: |
-            # lx2160-cex7 honeycomb configurations
-            for serdes in 4_5_2 8_5_2 20_5_2; do for ddr in 2400 2600 2900; do for cpu in 1 2; do for bootflash in primary secondary; do
-            env SHALLOW=true BOOTSOURCE=auto BUS_SPEED=700 CPU_REVISION=$cpu CPU_SPEED=2000 DDR_SPEED=$ddr TARGET=LX2160A_CEX7_HONEYCOMB_${serdes} BOOTFLASH=$bootflash ./runme.sh
-            done; done; done; done
+          # expand the build matrix: one line of variable assignments per combination
+          matrix=$(mktemp)
+          python3 - > "$matrix" <<'EOF'
+          import itertools, json, os
+          for entry in json.loads(os.environ["BUILD_MATRIX"]):
+              values = [v if isinstance(v, list) else [v] for v in entry.values()]
+              for combination in itertools.product(*values):
+                  print(" ".join("%s=%s" % kv for kv in zip(entry, combination)))
+          EOF
+          total=$(wc -l < "$matrix")
 
-            # lx2160-cex7 clearfog-cx configurations
-            for serdes in 4_5_2 8_5_2 18_5_2 20_5_2; do for ddr in 2400 2600 2900; do for cpu in 1 2; do for bootflash in primary secondary; do
-            env SHALLOW=true BOOTSOURCE=auto BUS_SPEED=700 CPU_REVISION=$cpu CPU_SPEED=2000 DDR_SPEED=$ddr TARGET=LX2160A_CEX7_CLEARFOG-CX_${serdes} BOOTFLASH=$bootflash ./runme.sh
-            done; done; done; done
+          # run up to each stop point of runme.sh in a log group of its own,
+          # to keep work common to all configurations out of the first one:
+          # - download: clone and patch all sources
+          # - bootstrap-rootfs: build up to the kernel, generate distro rootfs
+          for checkpoint in download bootstrap-rootfs; do
+            echo "::group::$checkpoint"
+            ./runme.sh $checkpoint
+            status=$?
+            echo "::endgroup::"
+            if [ $status -ne 0 ]; then
+              echo "::error::runme.sh $checkpoint failed with status $status"
+              exit 1
+            fi
+          done
 
-            # lx2160-cex7 clearfog-cx configurations without auto-boot
-            for serdes in 18_5_2; do for ddr in 2400 2600 2900; do for cpu in 1 2; do
-            env SHALLOW=true BOOTSOURCE=xspi BUS_SPEED=700 CPU_REVISION=$cpu CPU_SPEED=2000 DDR_SPEED=$ddr TARGET=LX2160A_CEX7_CLEARFOG-CX_${serdes} BOOTFLASH=secondary ./runme.sh
-            done; done; done
-            for serdes in 18_5_2; do for ddr in 2400 2600 2900; do for cpu in 1 2; do for boot in sdhc1 sdhc2 xspi; do
-            env SHALLOW=true BOOTSOURCE=$boot BUS_SPEED=700 CPU_REVISION=$cpu CPU_SPEED=2000 DDR_SPEED=$ddr TARGET=LX2160A_CEX7_CLEARFOG-CX_${serdes} ./runme.sh
-            done; done; done; done
+          # build all configurations in sequence, each in its own log group
+          count=0
+          failed=()
+          while read -r config <&3; do
+            count=$((count + 1))
+            echo "::group::[$count/$total] $config"
+            env $config ./runme.sh
+            status=$?
+            echo "::endgroup::"
+            if [ $status -ne 0 ]; then
+              echo "::error::runme.sh failed with status $status for: $config"
+              failed+=("$config")
+            fi
+          done 3< "$matrix"
+          rm -f "$matrix"
 
-            # lx2160-cex7 twins configurations
-            for ddr in 2400 2600 2900; do
-            env SHALLOW=true BOOTSOURCE=auto BUS_SPEED=700 CPU_REVISION=2 CPU_SPEED=2000 DDR_SPEED=$ddr TARGET=LX2160A_CEX7_HALF-TWINS_8S_9_2 ./runme.sh
-            env SHALLOW=true BOOTSOURCE=auto BUS_SPEED=700 CPU_REVISION=2 CPU_SPEED=2000 DDR_SPEED=$ddr TARGET=LX2160A_CEX7_TWINS-LEFT_8S_9_2 ./runme.sh
-            env SHALLOW=true BOOTSOURCE=auto BUS_SPEED=700 CPU_REVISION=2 CPU_SPEED=2000 DDR_SPEED=$ddr TARGET=LX2160A_CEX7_TWINS-RIGHT_8S_9_2 ./runme.sh
-            done
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "${#failed[@]} of $total configurations failed:"
+            printf '  %s\n' "${failed[@]}"
+            exit 1
+          fi
 
-            # lx2162-som clearfog configurations
-            env SHALLOW=true BOOTSOURCE=auto BUS_SPEED=650 CPU_REVISION=2 CPU_SPEED=2000 DDR_SPEED=2900 TARGET=LX2162A_SOM_CLEARFOG_3_9_0 ./runme.sh
-            env SHALLOW=true BOOTSOURCE=auto BUS_SPEED=650 CPU_REVISION=2 CPU_SPEED=2000 DDR_SPEED=2900 TARGET=LX2162A_SOM_CLEARFOG_18_9_0 ./runme.sh
+      - name: Update cache on the server (build may have failed)
+        if: ${{ !cancelled() }}
+        uses: tespkg/actions-cache/save@v1
+        with:
+          endpoint: ciserver.ci
+          port: 9000
+          insecure: true
+          accessKey: ${{ secrets.CI_CACHE_MINIO_ACCESS }}
+          secretKey: ${{ secrets.CI_CACHE_MINIO_SECRET }}
+          bucket: cicache
+          use-fallback: false
+          key: ${{ github.repository }}/develop-upstream
+          path: ${{ env.CACHE_PATHS }}
 
       - name: Select artifacts for publishing
         shell: bash -e {0}
@@ -167,7 +317,7 @@ jobs:
           echo "lx2162_som_multi_url=http://ciserver.ci:8000/cipublish/${{ needs.build.outputs.local_artifacts_path }}/lx2162a_rev2_som_clearfog_multi_2000_650_2900_18_9_0-${{ needs.info.outputs.build_rev }}.img.xz" >> "$GITHUB_OUTPUT"
 
       - name: Checkout LAVA action
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: SolidRun/lava-test-definitions
           path: .lava-action
