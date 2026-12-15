@@ -27,6 +27,12 @@ This project is organised in branches for different versions of NXP BSP:
 
   This version is kept for reference only.
 
+- [develop-lsdk-21.08-half-twins](https://github.com/SolidRun/lx2160a_build/tree/develop-lsdk-21.08-half-twins)
+
+  Based on NXP QorIQ LSDK-21.08 Release, for Half-Twins board.
+
+  This version is kept for reference only.
+
 - [develop-lsdk-21.08-pre-upstream-serdes-driver](https://github.com/SolidRun/lx2160a_build/tree/develop-lsdk-21.08-pre-upstream-serdes-driver)
 
   Based on NXP QorIQ LSDK-21.08 Release, with the first version of runtime
