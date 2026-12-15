@@ -1,0 +1,46 @@
+From f8894724a9207ff56e8c92dee2b376d2aa781db0 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Tue, 15 Dec 2026 14:19:13 +0100
+Subject: [PATCH 16/17] net: phy: marvell10g: move 88x3310 reset into
+ conditional block
+
+mv3310_power_up() returns early for every phy that does not need the
+software reset, which is only 88X3310 with firmware 0.3.0.0 or later.
+
+Invert the condition so that the reset is a conditional step, and the
+function has a single return at the end. This allows adding steps for
+other phys.
+
+No functional change.
+
+Assisted-by: LLM
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/phy/marvell10g.c | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/net/phy/marvell10g.c b/drivers/net/phy/marvell10g.c
+index d323aef53ed2..021a3296348c 100644
+--- a/drivers/net/phy/marvell10g.c
++++ b/drivers/net/phy/marvell10g.c
+@@ -324,12 +324,12 @@ static int mv3310_power_up(struct phy_device *phydev)
+ 	 */
+ 	udelay(100);
+ 
+-	if (phydev->drv->phy_id != MARVELL_PHY_ID_88X3310 ||
+-	    priv->firmware_ver < 0x00030000)
+-		return 0;
++	if (phydev->drv->phy_id == MARVELL_PHY_ID_88X3310 &&
++	    priv->firmware_ver >= 0x00030000)
++		ret = phy_set_bits_mmd(phydev, MDIO_MMD_VEND2, MV_V2_PORT_CTRL,
++				       MV_V2_33X0_PORT_CTRL_SWRST);
+ 
+-	return phy_set_bits_mmd(phydev, MDIO_MMD_VEND2, MV_V2_PORT_CTRL,
+-				MV_V2_33X0_PORT_CTRL_SWRST);
++	return ret;
+ }
+ 
+ static int mv3310_reset(struct phy_device *phydev, u32 unit)
+-- 
+2.53.1
+

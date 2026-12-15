@@ -1,0 +1,45 @@
+From 6d532f9301e2410f9d354bbe238bd95975a0c987 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Tue, 15 Dec 2026 14:14:26 +0100
+Subject: [PATCH 15/17] net: phy: marvell10g: handle error return when powering
+ up 88x3310
+
+mv3310_power_up() clears the power down bit, and on 88X3310 with
+firmware 0.3.0.0 or later follows up with a software reset. In that
+case the result of clearing the power down bit is overwritten by the
+result of the reset and never checked.
+
+Return early if clearing the power down bit failed.
+
+Fixes: 8f48c2ac85ed ("net: marvell10g: soft-reset the PHY when coming out of low power")
+Assisted-by: LLM
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/phy/marvell10g.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/phy/marvell10g.c b/drivers/net/phy/marvell10g.c
+index 0956cb579ccd..d323aef53ed2 100644
+--- a/drivers/net/phy/marvell10g.c
++++ b/drivers/net/phy/marvell10g.c
+@@ -314,6 +314,8 @@ static int mv3310_power_up(struct phy_device *phydev)
+ 
+ 	ret = phy_clear_bits_mmd(phydev, MDIO_MMD_VEND2, MV_V2_PORT_CTRL,
+ 				 MV_V2_PORT_CTRL_PWRDOWN);
++	if (ret)
++		return ret;
+ 
+ 	/* Sometimes, the power down bit doesn't clear immediately, and
+ 	 * a read of this register causes the bit not to clear. Delay
+@@ -324,7 +326,7 @@ static int mv3310_power_up(struct phy_device *phydev)
+ 
+ 	if (phydev->drv->phy_id != MARVELL_PHY_ID_88X3310 ||
+ 	    priv->firmware_ver < 0x00030000)
+-		return ret;
++		return 0;
+ 
+ 	return phy_set_bits_mmd(phydev, MDIO_MMD_VEND2, MV_V2_PORT_CTRL,
+ 				MV_V2_33X0_PORT_CTRL_SWRST);
+-- 
+2.53.1
+
