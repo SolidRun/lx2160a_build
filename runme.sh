@@ -199,11 +199,20 @@ if [ "x$GIT_CONF" == "x" ]; then
 	export GIT_COMMITTER_EMAIL="${GIT_AUTHOR_EMAIL}"
 fi
 
-if [[ ! -d $ROOTDIR/build/toolchain ]]; then
+# releases.linaro.org has been shut down, download the toolchain from a mirror and verify it
+TOOLCHAIN=gcc-linaro-7.4.1-2019.02-x86_64_aarch64-linux-gnu
+TOOLCHAIN_URL=https://dl.armbian.com/_toolchain/${TOOLCHAIN}.tar.xz
+TOOLCHAIN_SHA256=27f1dc2c491ed61ae8f0d4b0c11de59cd2f7dd9c94761ee7153006fcac1bf9ab
+if [[ ! -x $ROOTDIR/build/toolchain/${TOOLCHAIN}/bin/${CROSS_COMPILE}gcc ]]; then
 	mkdir -p $ROOTDIR/build/toolchain
 	cd $ROOTDIR/build/toolchain
-	wget https://releases.linaro.org/components/toolchain/binaries/7.4-2019.02/aarch64-linux-gnu/gcc-linaro-7.4.1-2019.02-x86_64_aarch64-linux-gnu.tar.xz
-	tar -xvf gcc-linaro-7.4.1-2019.02-x86_64_aarch64-linux-gnu.tar.xz
+	if ! echo "${TOOLCHAIN_SHA256}  ${TOOLCHAIN}.tar.xz" | sha256sum -c - 2>/dev/null; then
+		rm -f ${TOOLCHAIN}.tar.xz
+		wget ${TOOLCHAIN_URL}
+		echo "${TOOLCHAIN_SHA256}  ${TOOLCHAIN}.tar.xz" | sha256sum -c -
+	fi
+	rm -rf ${TOOLCHAIN}
+	tar -xf ${TOOLCHAIN}.tar.xz
 fi
 
 echo "Building boot loader"
