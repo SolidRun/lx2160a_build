@@ -16,7 +16,7 @@ jobs:
       gid: ${{ steps.uid_step.outputs.groupid }}
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Get user id/group
         id: uid_step
@@ -25,19 +25,19 @@ jobs:
           echo "groupid=$(id -g)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
         with:
           buildkitd-config: /etc/docker/cibuilder.toml
 
       - name: Login to Docker Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ciserver.ci:5000
           username: ${{ secrets.CI_CACHE_REGISTRY_LOGIN }}
           password: ${{ secrets.CI_CACHE_REGISTRY_PASSWORD }}
 
       - name: Build and push
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: docker
           push: true
@@ -48,8 +48,37 @@ jobs:
             USER_ID=${{ steps.uid_step.outputs.userid }}
             GROUP_ID=${{ steps.uid_step.outputs.groupid }}
 
-  build_images:
-    needs: prepare_container
+  info:
+    runs-on: self-hosted
+    timeout-minutes: 10
+    outputs:
+      build_date: ${{ steps.tag_step.outputs.build_date }}
+      build_epoch: ${{ steps.tag_step.outputs.build_epoch }}
+      build_ref: ${{ steps.tag_step.outputs.build_ref }}
+      build_rev: ${{ steps.tag_step.outputs.build_rev }}
+      build_tag: ${{ steps.tag_step.outputs.build_date }}_${{ steps.tag_step.outputs.build_rev }}
+    steps:
+      - name: Checkout pull-request
+        uses: actions/checkout@v7
+
+      - name: Get build tag
+        shell: bash {0}
+        id: tag_step
+        run: |
+          # one timestamp for the whole workflow run
+          build_epoch=$(date +%s)
+          build_date=$(date -d "@$build_epoch" +%Y-%m-%d)
+          build_ref="${GITHUB_REF}"
+          build_rev=$(git rev-parse --short HEAD)
+          echo "build_date=$build_date" >> "$GITHUB_OUTPUT"
+          echo "build_epoch=$build_epoch" >> "$GITHUB_OUTPUT"
+          echo "build_ref=$build_ref" >> "$GITHUB_OUTPUT"
+          echo "build_rev=$build_rev" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs:
+      - info
+      - prepare_container
     runs-on: self-hosted
     timeout-minutes: 1080
     container:
@@ -59,27 +88,65 @@ jobs:
             password: ${{ secrets.CI_CACHE_REGISTRY_PASSWORD }}
         options: --user "${{ needs.prepare_container.outputs.uid }}:${{ needs.prepare_container.outputs.gid }}"
     outputs:
-      build_tag: ${{ steps.tag_step.outputs.build_tag }}
+      local_artifacts_path: ${{ steps.store_path.outputs.local_artifacts_path }}
     steps:
       - name: Checkout pull-request version of lx2160a_build
-        uses: actions/checkout@v4
-
-      - name: Get build tag
-        shell: bash {0}
-        id: tag_step
-        run: |
-          build_tag=$(date +%Y-%m-%d)_$(git rev-parse --short HEAD)
-          echo "build_tag=$build_tag" >> "$GITHUB_OUTPUT"
+        uses: actions/checkout@v7
 
       - name: Build
         shell: bash {0}
+        env:
+          # options common to all configurations
+          SHALLOW: true
+          CPU_SPEED: 2000
+          # Build matrix: runme.sh is invoked once for each combination of the values of an entry,
+          # in sequence within this step. Keys are configuration variables of runme.sh,
+          # combinations are generated with the first key varying slowest.
+          BUILD_MATRIX: |
+            [
+              {
+                "SERDES": "8_5_2",
+                "DDR_SPEED": [2400, 2600, 2900],
+                "BUS_SPEED": 700
+              }, {
+                "SERDES": "LX2162A_CLEARFOG_18_9_0",
+                "DDR_SPEED": 2900,
+                "BUS_SPEED": 650
+              }
+            ]
         run: |
-            env SHALLOW=true BUS_SPEED=700 DDR_SPEED=2400 SERDES=8_5_2 ./runme.sh
-            env SHALLOW=true BUS_SPEED=700 DDR_SPEED=2600 SERDES=8_5_2 ./runme.sh
-            env SHALLOW=true BUS_SPEED=700 DDR_SPEED=2900 SERDES=8_5_2 ./runme.sh
-            env SHALLOW=true BUS_SPEED=650 DDR_SPEED=2900 SERDES=LX2162A_CLEARFOG_18_9_0 ./runme.sh
-            env SHALLOW=true BOOTSOURCE=auto BUS_SPEED=700 CPU_REVISION=2 CPU_SPEED=2000 DDR_SPEED=2600 TARGET=LX2160A_CEX7_CLEARFOG-CX_8_5_2 ./runme.sh
-            env SHALLOW=true BOOTSOURCE=auto BUS_SPEED=700 CPU_REVISION=2 CPU_SPEED=2000 DDR_SPEED=2900 TARGET=LX2160A_CEX7_CLEARFOG-CX_8_5_2 ./runme.sh
+          # expand the build matrix: one line of variable assignments per combination
+          matrix=$(mktemp)
+          python3 - > "$matrix" <<'EOF'
+          import itertools, json, os
+          for entry in json.loads(os.environ["BUILD_MATRIX"]):
+              values = [v if isinstance(v, list) else [v] for v in entry.values()]
+              for combination in itertools.product(*values):
+                  print(" ".join("%s=%s" % kv for kv in zip(entry, combination)))
+          EOF
+          total=$(wc -l < "$matrix")
+
+          # build all configurations in sequence, each in its own log group
+          count=0
+          failed=()
+          while read -r config <&3; do
+            count=$((count + 1))
+            echo "::group::[$count/$total] $config"
+            env $config ./runme.sh
+            status=$?
+            echo "::endgroup::"
+            if [ $status -ne 0 ]; then
+              echo "::error::runme.sh failed with status $status for: $config"
+              failed+=("$config")
+            fi
+          done 3< "$matrix"
+          rm -f "$matrix"
+
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "${#failed[@]} of $total configurations failed:"
+            printf '  %s\n' "${failed[@]}"
+            exit 1
+          fi
 
       - name: Select artifacts for publishing
         shell: bash -e {0}
@@ -88,8 +155,14 @@ jobs:
             cp -L images/linux-*.tar deploy/
             cp -L images/linux-headers-*.tar deploy/
             cp -L images/*.img deploy/
-            xz -9 deploy/*
+            find deploy -maxdepth 1 -type f -print0 | xargs -0 -n 1 -P 0 echo xz -9 -T 16
+            find deploy -maxdepth 1 -type f -print0 | xargs -0 -n 1 -P 0 xz -9 -T 16
             ls -lh deploy
+
+      - name: Store local storage path for this build
+        id: store_path
+        run: |
+          echo "local_artifacts_path=${{ github.repository_id }}/${{ needs.info.outputs.build_tag }}" >> "$GITHUB_OUTPUT"
 
       - name: Deploy to the local minio storage
         uses: yakubique/minio-upload@v1.1.3
@@ -99,12 +172,14 @@ jobs:
           access_key: ${{ secrets.CI_CACHE_MINIO_ACCESS }}
           secret_key: ${{ secrets.CI_CACHE_MINIO_SECRET }}
           bucket: cipublish
-          source: ./deploy
-          target: "/${{ github.repository_id }}/${{ steps.tag_step.outputs.build_tag }}"
+          source: ./deploy/
+          target: "/${{ steps.store_path.outputs.local_artifacts_path }}"
           recursive: true
 
   publish_images:
-    needs: build_images
+    needs:
+      - info
+      - build
     runs-on: self-hosted
     if: github.ref == 'refs/heads/develop-lsdk-21.08' && github.event_name != 'pull_request'
     steps:
@@ -116,8 +191,8 @@ jobs:
           access_key: ${{ secrets.CI_CACHE_MINIO_ACCESS }}
           secret_key: ${{ secrets.CI_CACHE_MINIO_SECRET }}
           bucket: cipublish
-          source: "/${{ github.repository_id }}/${{ needs.build_images.outputs.build_tag }}/"
-          target: "."
+          source: "/${{ needs.build.outputs.local_artifacts_path }}/"
+          target: "./deploy"
           recursive: true
 
       - name: Upload to S3
@@ -128,4 +203,55 @@ jobs:
           aws_bucket: ${{ secrets.IMAGES_S3_BUCKET }}
           endpoint: ${{ secrets.IMAGES_S3_HOST }}
           source_dir: deploy
-          destination_dir: LX2k/lx2160a_build/lsdk-21.08/${{ needs.build_images.outputs.build_tag }}
+          destination_dir: LX2k/lx2160a_build/lsdk-21.08/${{ needs.info.outputs.build_tag }}
+
+  test_images:
+    name: Test on Hardware
+    needs:
+      - info
+      - build
+    runs-on: self-hosted
+    timeout-minutes: 90
+
+    steps:
+      - name: Generate Temporary Image Download URLs
+        id: dl_url
+        shell: bash {0}
+        run: |
+          echo "lx2160_cex7_clearfog_cx_8x10G_url=http://ciserver.ci:8000/cipublish/${{ needs.build.outputs.local_artifacts_path }}/lx2160acex7_2000_700_2900_8_5_2-${{ needs.info.outputs.build_rev }}.img.xz" >> "$GITHUB_OUTPUT"
+          echo "lx2162_som_url=http://ciserver.ci:8000/cipublish/${{ needs.build.outputs.local_artifacts_path }}/lx2160acex7_2000_650_2900_LX2162A_CLEARFOG_18_9_0-${{ needs.info.outputs.build_rev }}.img.xz" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout LAVA action
+        uses: actions/checkout@v7
+        with:
+          repository: SolidRun/lava-test-definitions
+          path: .lava-action
+          ssh-key: ${{ secrets.LAVA_ACTION_SECRET }}
+
+      - name: Test Images on LAVA
+        id: submit
+        uses: ./.lava-action/.github/actions/lava-submit
+        with:
+          server: 192.168.15.184
+          port: 8001
+          timeout: 36000
+          jobs: |
+            [
+              {
+                "device_type": "lx2",
+                "tags": ["soc-lx2160a-rev2", "lx2160a-cex7", "carrier-clearfog-cx"],
+                "image_url": "${{ steps.dl_url.outputs.lx2160_cex7_clearfog_cx_8x10G_url }}",
+                "description": "LX2160A Ubuntu - lx2160a_build/${{ needs.info.outputs.build_ref }} (${{ needs.info.outputs.build_rev }}) - 8x10G",
+                "compression": "xz",
+                "all_devices": false,
+                "run_tests": true
+              }, {
+                "device_type": "lx2",
+                "tags": ["lx2162a-som", "carrier-clearfog"],
+                "image_url": "${{ steps.dl_url.outputs.lx2162_som_url }}",
+                "description": "LX2162A Ubuntu - lx2160a_build/${{ needs.info.outputs.build_ref }} (${{ needs.info.outputs.build_rev }})",
+                "compression": "xz",
+                "all_devices": false,
+                "run_tests": true
+              }
+            ]
