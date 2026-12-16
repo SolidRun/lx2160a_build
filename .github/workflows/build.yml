@@ -346,7 +346,11 @@ jobs:
                 "description": "LX2160A Ubuntu - lx2160a_build/${{ needs.info.outputs.build_ref }} (${{ needs.info.outputs.build_rev }}) - 8x10G",
                 "compression": "xz",
                 "all_devices": false,
-                "run_tests": true
+                "run_tests": true,
+                "artifact_urls": [
+                  "${{ steps.dl_url.outputs.kernel_headers_url }}",
+                  "${{ steps.dl_url.outputs.dpdk_url }}"
+                ]
               }, {
                 "device_type": "lx2",
                 "tags": ["soc-lx2160a-rev2", "lx2160a-cex7", "carrier-clearfog-cx"],
@@ -368,6 +372,10 @@ jobs:
                 "description": "LX2162A Ubuntu - lx2160a_build/${{ needs.info.outputs.build_ref }} (${{ needs.info.outputs.build_rev }})",
                 "compression": "xz",
                 "all_devices": false,
-                "run_tests": true
+                "run_tests": true,
+                "artifact_urls": [
+                  "${{ steps.dl_url.outputs.kernel_headers_url }}",
+                  "${{ steps.dl_url.outputs.dpdk_url }}"
+                ]
               }
             ]
