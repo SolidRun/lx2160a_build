@@ -1,4 +1,4 @@
-From 26152de871640508cb0ed0ea64960d1ef6e4cfc9 Mon Sep 17 00:00:00 2001
+From 8c2b780c5c402cfd02371815adb9a92839059af3 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 14 Dec 2026 19:52:17 +0100
 Subject: [PATCH 13/14] dpaa2-eth: Disconnect the MAC before unregistering the
@@ -31,10 +31,10 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 6 insertions(+), 6 deletions(-)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-index 0ee0b566be69..54984bcb99cb 100644
+index 32bfd70d33ed..45ca70468ebc 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-@@ -5104,12 +5104,6 @@ static void dpaa2_eth_remove(struct fsl_mc_device *ls_dev)
+@@ -5116,18 +5116,18 @@ static void dpaa2_eth_remove(struct fsl_mc_device *ls_dev)
  	dpaa2_dbg_remove(priv);
  #endif
  
@@ -44,11 +44,10 @@ index 0ee0b566be69..54984bcb99cb 100644
 -	dpaa2_eth_dl_traps_unregister(priv);
 -	dpaa2_eth_dl_free(priv);
 -
- 	if (priv->do_link_poll) {
+ 	if (priv->do_link_poll)
  		kthread_stop(priv->poll_thread);
- 	} else {
-@@ -5118,6 +5112,12 @@ static void dpaa2_eth_remove(struct fsl_mc_device *ls_dev)
- 	}
+ 	else
+ 		dpaa2_eth_teardown_irqs(ls_dev);
  
  	dpaa2_eth_disconnect_mac(priv);
 +	unregister_netdev(net_dev);
@@ -61,5 +60,5 @@ index 0ee0b566be69..54984bcb99cb 100644
  	free_percpu(priv->fd);
  	free_percpu(priv->sgt_cache);
 -- 
-2.53.1
+2.47.3
 

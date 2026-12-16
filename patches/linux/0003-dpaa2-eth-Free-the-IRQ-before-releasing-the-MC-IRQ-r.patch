@@ -1,4 +1,4 @@
-From 320eb07691b6520aaf6a32b5ed58e702fb005f0b Mon Sep 17 00:00:00 2001
+From 0bfaad3584a148e99c5ac822b31479c0df13d524 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 8 Dec 2026 14:13:21 +0000
 Subject: [PATCH 03/12] dpaa2-eth: Free the IRQ before releasing the MC IRQ
@@ -7,49 +7,61 @@ Subject: [PATCH 03/12] dpaa2-eth: Free the IRQ before releasing the MC IRQ
 The IRQ was requested with devm_request_threaded_irq().
 fsl_mc_free_irqs() returns IRQ resources to the MC resource pool without
 freeing the handler. An interrupt can therefore access the freed netdev
-before devres releases the IRQ.
+before devres releases the IRQ. The IRQ is also left enabled at the
+DPNI.
 
-Explicitly free the managed IRQ before returning its resource to the
-pool. This also waits for an in-flight handler.
+Add dpaa2_eth_teardown_irqs() as the counterpart of
+dpaa2_eth_setup_irqs(), and call it on remove and on probe failure. It
+disables the IRQ at the DPNI, and frees the managed IRQ before returning
+its resource to the pool. This also waits for an in-flight handler.
 
 Fixes: 34ff68465a17 ("dpaa2-eth: Move DPAA2 Ethernet driver from staging to drivers/net")
 Assisted-by: LLM
 Signed-off-by: Josua Mayer <josua@solid-run.com>
 ---
- drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c | 12 ++++++++----
- 1 file changed, 8 insertions(+), 4 deletions(-)
+ .../net/ethernet/freescale/dpaa2/dpaa2-eth.c   | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-index bb3c55d84d89..19427e16df11 100644
+index bb3c55d84d89..573d87a21322 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-@@ -5036,10 +5036,12 @@ static int dpaa2_eth_probe(struct fsl_mc_device *dpni_dev)
- err_dl_trap_register:
- 	dpaa2_eth_dl_free(priv);
- err_dl_register:
--	if (priv->do_link_poll)
-+	if (priv->do_link_poll) {
+@@ -4819,6 +4819,20 @@ static int dpaa2_eth_setup_irqs(struct fsl_mc_device *ls_dev)
+ 	return err;
+ }
+ 
++static void dpaa2_eth_teardown_irqs(struct fsl_mc_device *ls_dev)
++{
++	struct fsl_mc_device_irq *irq = ls_dev->irqs[0];
++	int err;
++
++	err = dpni_set_irq_enable(ls_dev->mc_io, 0, ls_dev->mc_handle,
++				  DPNI_IRQ_INDEX, 0);
++	if (err < 0)
++		dev_err(&ls_dev->dev, "dpni_set_irq_enable(): %d\n", err);
++
++	devm_free_irq(&ls_dev->dev, irq->virq, &ls_dev->dev);
++	fsl_mc_free_irqs(ls_dev);
++}
++
+ static void dpaa2_eth_add_ch_napi(struct dpaa2_eth_priv *priv)
+ {
+ 	int i;
+@@ -5039,7 +5053,7 @@ static int dpaa2_eth_probe(struct fsl_mc_device *dpni_dev)
+ 	if (priv->do_link_poll)
  		kthread_stop(priv->poll_thread);
--	else
-+	} else {
-+		devm_free_irq(dev, dpni_dev->irqs[0]->virq, dev);
- 		fsl_mc_free_irqs(dpni_dev);
-+	}
+ 	else
+-		fsl_mc_free_irqs(dpni_dev);
++		dpaa2_eth_teardown_irqs(dpni_dev);
  err_poll_thread:
  	dpaa2_eth_disconnect_mac(priv);
  err_connect_mac:
-@@ -5096,10 +5098,12 @@ static void dpaa2_eth_remove(struct fsl_mc_device *ls_dev)
- 	dpaa2_eth_dl_traps_unregister(priv);
- 	dpaa2_eth_dl_free(priv);
- 
--	if (priv->do_link_poll)
-+	if (priv->do_link_poll) {
+@@ -5099,7 +5113,7 @@ static void dpaa2_eth_remove(struct fsl_mc_device *ls_dev)
+ 	if (priv->do_link_poll)
  		kthread_stop(priv->poll_thread);
--	else
-+	} else {
-+		devm_free_irq(dev, ls_dev->irqs[0]->virq, dev);
- 		fsl_mc_free_irqs(ls_dev);
-+	}
+ 	else
+-		fsl_mc_free_irqs(ls_dev);
++		dpaa2_eth_teardown_irqs(ls_dev);
  
  	dpaa2_eth_disconnect_mac(priv);
  	dpaa2_eth_free_rings(priv);
