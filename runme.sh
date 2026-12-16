@@ -769,7 +769,7 @@ function build_dpdk() {
 function pkg_dpdk() {
 	# package dpdk individually
 	rm -f "${ROOTDIR}/images/dpdk.tar*"
-	cd "${ROOTDIR}/images/tmp/dpdk"; tar -c --owner=root:0 -f "${ROOTDIR}/images/dpdk-${REPO_PREFIX}.tar" *; cd "${ROOTDIR}"
+	cd "${ROOTDIR}/images/tmp/dpdk"; tar -c --owner=root:0 --group=root:0 -f "${ROOTDIR}/images/dpdk-${REPO_PREFIX}.tar" *; cd "${ROOTDIR}"
 }
 
 echo "Building DPDK"
