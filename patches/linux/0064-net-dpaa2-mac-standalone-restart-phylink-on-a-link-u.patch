@@ -1,0 +1,66 @@
+From 99462c2f76071daf67ea4df74bad1a9efc0848e8 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Thu, 17 Dec 2026 16:53:53 +0000
+Subject: [PATCH 64/64] net: dpaa2-mac-standalone: restart phylink on a link up
+ request
+
+The MC firmware asks the dpmac driver to bring the link up when the dpni
+connected to the dpmac is enabled, for example by a DPDK application
+starting the port. It takes the link state for that dpni only from a
+dpmac_set_link_state() call made after the request.
+
+The handler ignores the request when phylink is already started. Nothing
+is reported then, and the dpni stays down although the link is up. With
+dpmac.7 of an LX2160A Clearfog CX connected to a switch and its netdev
+mac7 opened before dpdk-testpmd was started:
+
+  fsl_dpaa2_mac dpmac.7 mac7: Link is Up - 10Gbps/Full - flow control off
+
+  testpmd> show port summary all
+  0    D0:63:B4:06:54:75 dpni.6       net_dpaa2      down     None
+
+phylink can be running at a link up request without the netdev having
+been opened: MC 10.39.0 was seen to send no link down request when a
+dpni whose link never came up is disabled, at every second disable. The
+phylink of that port then stays started, and a link partner that appears
+before the dpni is enabled again is reported too early.
+
+Restart phylink on a link up request when it is already started. The
+link is then configured and reported in the same order as on a first
+start.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ .../freescale/dpaa2/dpaa2-mac-standalone.c        | 15 +++++++++++----
+ 1 file changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac-standalone.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac-standalone.c
+index 4a7ba10d7e4a..f890eab13e1c 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac-standalone.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac-standalone.c
+@@ -105,10 +105,17 @@ static irqreturn_t dpaa2_mac_irq_handler(int irq_num, void *arg)
+ 	}
+ 
+ 	if (status & DPMAC_IRQ_EVENT_LINK_UP_REQ) {
+-		if (!priv->phy_req_state) {
+-			priv->phy_req_state = 1;
+-			phylink_start(priv->phylink);
+-		}
++		/* The firmware takes the link state only from a report made
++		 * after its request. A phylink that is already running, for
++		 * example because the firmware never asked to stop it or
++		 * because the netdev was opened, reports nothing by itself:
++		 * restart it, so that the link is configured and reported
++		 * again.
++		 */
++		if (priv->phy_req_state)
++			phylink_stop(priv->phylink);
++		priv->phy_req_state = 1;
++		phylink_start(priv->phylink);
+ 	}
+ 	rtnl_unlock();
+ 
+-- 
+2.47.3
+
