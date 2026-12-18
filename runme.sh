@@ -766,14 +766,39 @@ fi
 ROOTFS_SIZE=$(stat -c "%s" $ROOTDIR/images/tmp/$ROOTFS.ext4)
 
 
+function build_dpdk() {
+	cd $ROOTDIR/build/dpdk
+	export CROSS=$CROSS_COMPILE
+	export RTE_SDK=$ROOTDIR/build/dpdk
+	export RTE_TARGET=arm64-dpaa-linuxapp-gcc
+
+	# shared libraries, stripped on install: keeps the size of the tarball down
+	# libdir: old meson defaults to the multiarch directory of the build machine
+	local OPTIONS="-Dexamples=all -Dbuildtype=release -Dstrip=true -Ddefault_library=shared -Dlibdir=lib"
+	if [ -d arm64-dpaa-build/meson-private ]; then
+		meson configure $OPTIONS arm64-dpaa-build
+	else
+		meson $OPTIONS --cross-file config/arm/arm64_dpaa_linux_gcc arm64-dpaa-build
+	fi
+	ninja -C arm64-dpaa-build
+
+	# install to a staging directory, with examples and dpaa2 container scripts
+	export DESTDIR="${ROOTDIR}/images/tmp/dpdk"
+	rm -rf "${DESTDIR}"
+	ninja -C arm64-dpaa-build install
+	find arm64-dpaa-build/examples -maxdepth 1 -type f -executable -exec install -v -m755 -s --strip-program=${CROSS_COMPILE}strip {} ${DESTDIR}/usr/local/bin/ \;
+	install -v -m755 nxp/dpaa2/dynamic_dpl.sh ${DESTDIR}/usr/local/bin/
+	install -v -m755 nxp/dpaa2/destroy_dynamic_dpl.sh ${DESTDIR}/usr/local/bin/
+}
+
+function pkg_dpdk() {
+	# package dpdk individually, for installation at /
+	cd "${ROOTDIR}/images/tmp/dpdk"; tar -c --owner=root:0 --group=root:0 -f "${ROOTDIR}/images/dpdk-${REPO_PREFIX}.tar" *; cd "${ROOTDIR}"
+}
+
 echo "Building DPDK"
-cd $ROOTDIR/build/dpdk
-export CROSS=$CROSS_COMPILE
-export RTE_SDK=$ROOTDIR/build/dpdk
-export DESTDIR=$ROOTDIR/build/dpdk/install
-export RTE_TARGET=arm64-dpaa-linuxapp-gcc
-meson arm64-dpaa-build -Dexamples=all --cross-file config/arm/arm64_dpaa_linux_gcc
-ninja -C arm64-dpaa-build
+build_dpdk
+pkg_dpdk
 
 
 ###############################################################################

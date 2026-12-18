@@ -1,0 +1,32 @@
+From 9490a9cdd18415e25a0326912a9c8549ba232844 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Fri, 18 Dec 2026 15:40:17 +0100
+Subject: [PATCH] examples/l3fwd: fix linker errors when building with shared
+ libraries
+
+l3fwd calls rte_pmd_dpaa2_* functions of the dpaa2 net driver.
+With static libraries all drivers are linked into every example, with
+shared libraries only the listed dependencies are.
+Add the driver to the dependencies of the example.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ examples/l3fwd/meson.build | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/examples/l3fwd/meson.build b/examples/l3fwd/meson.build
+index 0bd58b5e14..a764b7d59f 100644
+--- a/examples/l3fwd/meson.build
++++ b/examples/l3fwd/meson.build
+@@ -7,7 +7,7 @@
+ # DPDK instance, use 'make'
+ 
+ allow_experimental_apis = true
+-deps += ['hash', 'lpm', 'eventdev']
++deps += ['hash', 'lpm', 'eventdev', 'net_dpaa2']
+ sources = files(
+ 	'l3fwd_em.c', 'l3fwd_lpm.c', 'l3fwd_event.c',
+ 	'l3fwd_event_internal_port.c', 'l3fwd_event_generic.c', 'main.c'
+-- 
+2.53.1
+
