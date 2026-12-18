@@ -1,0 +1,72 @@
+From 9f60366055299975cbcb8c59a2ba3bdecb106ca7 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Fri, 18 Dec 2026 14:51:27 +0000
+Subject: [PATCH] lx2160acex7: clearfog-cx: convert 64 channels to 2 work
+ queues
+
+The Linux network driver uses one dpcon per dpni and cpu, each on a
+channel with two work queues. With wq_ch_conversion = <32> the MC has 128
+of those, fewer than the 144 dpcon of the nine ports of clearfog-cx
+s1_8. The MC then falls back to a channel with eight work queues and
+logs for each of the remaining dpcon:
+
+[E, resman_bind:5790, RESMAN]  resources not found
+[E, allocate_resource:1114]  resman_bind() failed for DCP-8WQ
+[E, allocate_channel_resources:168, DPCON]  Ignore above error message, continue with 8WQ channel allocation...
+
+The same happens for the dpio of a DPDK container created next to the
+Linux ports.
+
+Convert 64 channels as the other SolidRun configurations do, also in
+the s1_20 and null configurations where ports can be added at runtime.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ config/lx2160a/LX2160A-CEX7/clearfog-cx-s1_20-s2_0-dpc.dts | 2 +-
+ config/lx2160a/LX2160A-CEX7/clearfog-cx-s1_8-s2_0-dpc.dts  | 2 +-
+ config/lx2160a/LX2160A-CEX7/null-s1_0-s2_0-dpc.dts         | 2 +-
+ 3 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/config/lx2160a/LX2160A-CEX7/clearfog-cx-s1_20-s2_0-dpc.dts b/config/lx2160a/LX2160A-CEX7/clearfog-cx-s1_20-s2_0-dpc.dts
+index 633bbe4..70464b9 100644
+--- a/config/lx2160a/LX2160A-CEX7/clearfog-cx-s1_20-s2_0-dpc.dts
++++ b/config/lx2160a/LX2160A-CEX7/clearfog-cx-s1_20-s2_0-dpc.dts
+@@ -62,7 +62,7 @@
+ 			 * as many 2-WQ channels. This allows the creation of a
+ 			 * larger number of DPCONs.
+ 			 */
+-			wq_ch_conversion = <32>;
++			wq_ch_conversion = <64>;
+ 		};
+ 	};
+ 
+diff --git a/config/lx2160a/LX2160A-CEX7/clearfog-cx-s1_8-s2_0-dpc.dts b/config/lx2160a/LX2160A-CEX7/clearfog-cx-s1_8-s2_0-dpc.dts
+index 11b99f3..44ab8c3 100644
+--- a/config/lx2160a/LX2160A-CEX7/clearfog-cx-s1_8-s2_0-dpc.dts
++++ b/config/lx2160a/LX2160A-CEX7/clearfog-cx-s1_8-s2_0-dpc.dts
+@@ -62,7 +62,7 @@
+ 			 * as many 2-WQ channels. This allows the creation of a
+ 			 * larger number of DPCONs.
+ 			 */
+-			wq_ch_conversion = <32>;
++			wq_ch_conversion = <64>;
+ 		};
+ 	};
+ 
+diff --git a/config/lx2160a/LX2160A-CEX7/null-s1_0-s2_0-dpc.dts b/config/lx2160a/LX2160A-CEX7/null-s1_0-s2_0-dpc.dts
+index ac707bc..2c90d62 100644
+--- a/config/lx2160a/LX2160A-CEX7/null-s1_0-s2_0-dpc.dts
++++ b/config/lx2160a/LX2160A-CEX7/null-s1_0-s2_0-dpc.dts
+@@ -61,7 +61,7 @@
+ 			 * as many 2-WQ channels. This allows the creation of a
+ 			 * larger number of DPCONs.
+ 			 */
+-			wq_ch_conversion = <32>;
++			wq_ch_conversion = <64>;
+ 		};
+ 	};
+ 
+-- 
+2.47.3
+
