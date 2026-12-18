@@ -221,6 +221,8 @@ jobs:
         run: |
           echo "lx2160_cex7_clearfog_cx_8x10G_url=http://ciserver.ci:8000/cipublish/${{ needs.build.outputs.local_artifacts_path }}/lx2160acex7_2000_700_2900_8_5_2-${{ needs.info.outputs.build_rev }}.img.xz" >> "$GITHUB_OUTPUT"
           echo "lx2162_som_url=http://ciserver.ci:8000/cipublish/${{ needs.build.outputs.local_artifacts_path }}/lx2160acex7_2000_650_2900_LX2162A_CLEARFOG_18_9_0-${{ needs.info.outputs.build_rev }}.img.xz" >> "$GITHUB_OUTPUT"
+          echo "kernel_headers_url=http://ciserver.ci:8000/cipublish/${{ needs.build.outputs.local_artifacts_path }}/linux-headers-${{ needs.info.outputs.build_rev }}.tar.xz" >> "$GITHUB_OUTPUT"
+          echo "dpdk_url=http://ciserver.ci:8000/cipublish/${{ needs.build.outputs.local_artifacts_path }}/dpdk-${{ needs.info.outputs.build_rev }}.tar.xz" >> "$GITHUB_OUTPUT"
 
       - name: Checkout LAVA action
         uses: actions/checkout@v7
@@ -245,7 +247,11 @@ jobs:
                 "description": "LX2160A Ubuntu - lx2160a_build/${{ needs.info.outputs.build_ref }} (${{ needs.info.outputs.build_rev }}) - 8x10G",
                 "compression": "xz",
                 "all_devices": false,
-                "run_tests": true
+                "run_tests": true,
+                "artifact_urls": [
+                  "${{ steps.dl_url.outputs.kernel_headers_url }}",
+                  "${{ steps.dl_url.outputs.dpdk_url }}"
+                ]
               }, {
                 "device_type": "lx2",
                 "tags": ["lx2162a-som", "carrier-clearfog"],
@@ -253,6 +259,10 @@ jobs:
                 "description": "LX2162A Ubuntu - lx2160a_build/${{ needs.info.outputs.build_ref }} (${{ needs.info.outputs.build_rev }})",
                 "compression": "xz",
                 "all_devices": false,
-                "run_tests": true
+                "run_tests": true,
+                "artifact_urls": [
+                  "${{ steps.dl_url.outputs.kernel_headers_url }}",
+                  "${{ steps.dl_url.outputs.dpdk_url }}"
+                ]
               }
             ]
