@@ -727,15 +727,37 @@ function pkg_kernel_headers() {
 	mkdir -p ${ROOTDIR}/images/tmp/linux-headers
 	tempfile=$(mktemp)
 	find . -name Makefile\* -o -name Kconfig\* -o -name \*.pl > $tempfile
-	find arch/arm64/include include scripts -type f >> $tempfile
+	find arch/arm64/include include scripts tools/include -type f -o -type l >> $tempfile
 	tar -c -f - -T $tempfile | tar -C "${ROOTDIR}/images/tmp/linux-headers" -xf -
 	cd "${ROOTDIR}/build/linux"
-	find arch/arm64/include .config Module.symvers include scripts -type f > $tempfile
+	find arch/arm64/include .config Module.symvers include scripts -type f -o -type l > $tempfile
 	tar -c -f - -T $tempfile | tar -C "${ROOTDIR}/images/tmp/linux-headers" -xf -
 	rm -f $tempfile
 	unset tempfile
 	cd "${ROOTDIR}/images/tmp/linux-headers"
-	tar cpf "${ROOTDIR}/images/linux-headers-${REPO_PREFIX}.tar" *
+
+	# ship no compiled host programs, build-hostprogs.sh builds them on the build host
+	find scripts -type f ! -name '*.*' -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -delete
+	find scripts -name '*.o' -delete
+	# as scripts/package/install-extmod-build, plus dtc
+	cat scripts/Makefile - > scripts/Kbuild <<-'EOF'
+	subdir-y += dtc
+	hostprogs-always-y += mod/modpost
+	mod/modpost-objs := $(addprefix mod/, modpost.o file2alias.o sumversion.o symsearch.o)
+	EOF
+	# keep build-hostprogs.sh from syncing the kernel configuration to the build host
+	: > include/config/auto.conf.cmd
+	cat > build-hostprogs.sh <<-'EOF'
+	#!/bin/sh
+	# Build the programs used for compiling external modules.
+	set -e
+	cd "$(dirname "$0")"
+	make ARCH=arm64 "$@" run-command KBUILD_RUN_COMMAND='+$(MAKE) $(build)=scripts/basic'
+	make ARCH=arm64 "$@" run-command KBUILD_RUN_COMMAND='+$(MAKE) $(build)=scripts'
+	EOF
+	chmod +x build-hostprogs.sh
+
+	tar cpf "${ROOTDIR}/images/linux-headers-${REPO_PREFIX}.tar" .config *
 }
 
 do_bootstrap_ubuntu() {
