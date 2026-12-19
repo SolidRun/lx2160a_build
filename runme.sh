@@ -35,8 +35,7 @@ set -e
 : ${SHALLOW:=false}
 # Local cache of unpatched git repositories, to avoid cloning from the internet
 # - (empty): disabled (default)
-# - directory: clone from <directory>/<component>-<version>.git,
-#   which is created on first use. Remove an entry to fetch it again.
+# - directory: entries are created on first use
 : ${GIT_CACHE_DIR:=}
 # Compiler cache (cache lives in ./.ccache)
 # - 1: disabled (default)
@@ -319,6 +318,7 @@ for i in $QORIQ_COMPONENTS; do
 	if [[ ! -d $ROOTDIR/build/$i ]]; then
 
 		cd $ROOTDIR/build
+		# a branch moves: pin it with COMMIT
 		CHECKOUT=${RELEASE/ls/lf}
 		COMMIT=
 		URL=https://github.com/nxp-qoriq/$i
@@ -329,37 +329,40 @@ for i in $QORIQ_COMPONENTS; do
 		;;
 		esac
 
-		if [ -z "${COMMIT}" ]; then
-			CLONE_URL=$URL
-			if [ -n "$GIT_CACHE_DIR" ]; then
-				# A full entry serves both full and shallow clones,
-				# a shallow entry only shallow ones.
-				CACHE_REPO="$GIT_CACHE_DIR/$i-$CHECKOUT.git"
-				if [ -n "$SHALLOW_FLAG" ] && [ ! -d "$CACHE_REPO" ]; then
-					CACHE_REPO="$GIT_CACHE_DIR/$i-$CHECKOUT-shallow.git"
-				fi
-				if [ ! -d "$CACHE_REPO" ]; then
-					echo "Caching $URL head $CHECKOUT in $CACHE_REPO"
-					mkdir -p "$GIT_CACHE_DIR"
-					rm -rf "$CACHE_REPO.tmp"
-					git clone --bare --single-branch $SHALLOW_FLAG $URL -b $CHECKOUT "$CACHE_REPO.tmp"
-					mv "$CACHE_REPO.tmp" "$CACHE_REPO"
-					echo "Cached $i at commit `git -C "$CACHE_REPO" rev-parse HEAD`"
-				fi
-				# book-keeping only: record the cached commit next to the entry
-				if [ ! -f "${CACHE_REPO%.git}.head" ]; then
-					echo "`git -C "$CACHE_REPO" rev-parse HEAD` $URL $CHECKOUT" > "${CACHE_REPO%.git}.head"
-				fi
-				CLONE_URL="file://$CACHE_REPO"
+		CLONE_URL=$URL
+		if [ -n "$GIT_CACHE_DIR" ]; then
+			CACHE_REPO="$GIT_CACHE_DIR/$i-${COMMIT:-$CHECKOUT}.git"
+			if [ -n "$SHALLOW_FLAG" ] && [ ! -d "$CACHE_REPO" ]; then
+				CACHE_REPO="$GIT_CACHE_DIR/$i-${COMMIT:-$CHECKOUT}-shallow.git"
 			fi
-			echo "Cloning $CLONE_URL head $CHECKOUT"
-			git clone $SHALLOW_FLAG $CLONE_URL -b $CHECKOUT $i
-			cd $i
-			git remote set-url origin $URL
-		else
-			echo "Cloning $URL commit $COMMIT"
-			git clone $URL
-			cd $i
+			if [ ! -d "$CACHE_REPO" ]; then
+				echo "Caching $URL head $CHECKOUT in $CACHE_REPO"
+				mkdir -p "$GIT_CACHE_DIR"
+				rm -rf "$CACHE_REPO.tmp"
+				git clone --bare --single-branch $SHALLOW_FLAG $URL -b $CHECKOUT "$CACHE_REPO.tmp"
+				if [ -n "$COMMIT" ] && ! git -C "$CACHE_REPO.tmp" cat-file -e "$COMMIT^{commit}"; then
+					echo "Commit $COMMIT of $i not found in $URL head $CHECKOUT"
+					exit 1
+				fi
+				mv "$CACHE_REPO.tmp" "$CACHE_REPO"
+				echo "Cached $i at commit `git -C "$CACHE_REPO" rev-parse HEAD`"
+			fi
+			# book-keeping only
+			if [ ! -f "${CACHE_REPO%.git}.head" ]; then
+				echo "`git -C "$CACHE_REPO" rev-parse HEAD` $URL $CHECKOUT" > "${CACHE_REPO%.git}.head"
+			fi
+			CLONE_URL="file://$CACHE_REPO"
+		fi
+		echo "Cloning $CLONE_URL head $CHECKOUT"
+		git clone $SHALLOW_FLAG $CLONE_URL -b $CHECKOUT $i
+		cd $i
+		git remote set-url origin $URL
+		if [ -n "$COMMIT" ]; then
+			if ! git cat-file -e "$COMMIT^{commit}"; then
+				echo "Commit $COMMIT of $i not found in $CLONE_URL head $CHECKOUT"
+				exit 1
+			fi
+			echo "Resetting $i to pinned commit $COMMIT"
 			git reset --hard $COMMIT
 		fi
 
