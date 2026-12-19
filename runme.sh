@@ -189,9 +189,6 @@ for i in $QORIQ_COMPONENTS; do
 			mc-utils|cst|mdio-proxy-module)
 				CHECKOUT=lf-5.15.32-2.0.0
 			;;
-			mc-utils)
-				CHECKOUT=mc_release_10.35.0
-			;;
 			qoriq-mc-binary)
 				CHECKOUT=mc_release_10.37.0
 			;;
