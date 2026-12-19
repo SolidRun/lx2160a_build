@@ -313,7 +313,7 @@ cd $ROOTDIR
 ###############################################################################
 # source code cloning
 ###############################################################################
-QORIQ_COMPONENTS="u-boot atf ddr-phy-binary rcw restool mc-utils linux dpdk cst mdio-proxy-module optee_os qoriq-mc-binary phy-ti-ds250dfx10-module"
+QORIQ_COMPONENTS="u-boot atf ddr-phy-binary rcw restool mc-utils linux dpdk cst mdio-proxy-module optee_os qoriq-mc-binary phy-ti-ds250dfx10-module sfp-sim-module"
 for i in $QORIQ_COMPONENTS; do
 	if [[ ! -d $ROOTDIR/build/$i ]]; then
 
@@ -332,6 +332,11 @@ for i in $QORIQ_COMPONENTS; do
 			CHECKOUT=develop
 			COMMIT=a434047e80bfccdec417978bfc957d51fef25a64
 			URL=https://github.com/SolidRun/phy-ti-ds250dfx10-module.git
+		;;
+		sfp-sim-module)
+			CHECKOUT=develop
+			COMMIT=2b987e9639837e8391763ce211858ac822092cec
+			URL=https://github.com/SolidRun/sfp-sim-module.git
 		;;
 		mc-utils|qoriq-mc-binary)
 			CHECKOUT=mc_release_10.39.0
@@ -727,6 +732,15 @@ EOF
 		install -v -m644 -D phy-ti-ds250dfx10.ko "${ROOTDIR}/images/tmp/linux/lib/modules/${KRELEASE}/kernel/extra/phy-ti-ds250dfx10.ko"
 	fi
 
+	# Build sfp simulator kernel modules and device-tree overlays
+	if [[ -d ${ROOTDIR}/build/sfp-sim-module ]]; then
+		cd "${ROOTDIR}/build/sfp-sim-module"
+
+		make -C "${ROOTDIR}/build/linux" CROSS_COMPILE="$CROSS_COMPILE" ARCH=arm64 M="$PWD" modules
+		install -v -m644 -D -t "${ROOTDIR}/images/tmp/linux/lib/modules/${KRELEASE}/kernel/extra" i2c-sim.ko sfp-sim.ko sfp-sim-overlay.ko
+		install -v -m644 -D -t "${ROOTDIR}/images/tmp/linux/lib/firmware/sfp-sim" overlays/*.dtbo
+	fi
+
 	# regenerate modules dependencies
 	depmod -b "${ROOTDIR}/images/tmp/linux" -F "${ROOTDIR}/build/linux/System.map" ${KRELEASE}
 }
@@ -734,7 +748,7 @@ EOF
 function pkg_kernel() {
 # package kernel individually
 	rm -f "${ROOTDIR}/images/linux/linux.tar*"
-	cd "${ROOTDIR}/images/tmp/linux"; tar -c --owner=root:0 -f "${ROOTDIR}/images/linux-${REPO_PREFIX}.tar" boot/* lib/modules/*; cd "${ROOTDIR}"
+	cd "${ROOTDIR}/images/tmp/linux"; tar -c --owner=root:0 -f "${ROOTDIR}/images/linux-${REPO_PREFIX}.tar" boot/* lib/*; cd "${ROOTDIR}"
 }
 
 function pkg_kernel_headers() {
