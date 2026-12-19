@@ -1,0 +1,71 @@
+From 925ca1c6bbe840e356ce50ad62052994da5a6d19 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Sat, 19 Dec 2026 13:26:52 +0100
+Subject: [PATCH] net/fsl: xgmac_mdio: program the MDIO hold time with the MDC
+ frequency
+
+The MDIO hold time is 2 * HOLD + 1 cycles of the input clock, one MDC
+period is 2 * CLK_DIV + 1 of them. When "clock-frequency" is given, the
+driver programs CLK_DIV and keeps HOLD as set by firmware. If the hold
+time is as long as the MDC period, read data is shifted right by one
+bit.
+
+On LX2162A Clearfog with SerDes 1 protocol 18 and MC firmware 10.39.0,
+the PCS MDIO buses of MAC5 and MAC6 are found with HOLD = 7 (15 cycles).
+At the 40 MHz requested by fsl-lx2160a.dtsi CLK_DIV is 7, an MDC period
+of 15 cycles.
+The PCS link status is then never seen, and the ports stay down:
+
+  3.0 = 0x1020 (expected 0x2040)
+  3.1 = 0x0002 (expected 0x0004)
+
+With CLK_DIV = 7, HOLD values 2 to 6 read correctly.
+
+Program HOLD = 2 (5 cycles) whenever the MDC frequency is set,
+regardless of what firmware left there. This is the reset value, and
+the mEMAC chapter of the LS1088A DPAA2 reference manual names it the
+recommended value. The shortest MDC period the driver accepts is
+11 cycles (CLK_DIV = 5), so the hold time is always less than half of
+the MDC period.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ drivers/net/ethernet/freescale/xgmac_mdio.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/drivers/net/ethernet/freescale/xgmac_mdio.c b/drivers/net/ethernet/freescale/xgmac_mdio.c
+index 65dc07d0df0f..ced4bd4cfb58 100644
+--- a/drivers/net/ethernet/freescale/xgmac_mdio.c
++++ b/drivers/net/ethernet/freescale/xgmac_mdio.c
+@@ -40,6 +40,8 @@ struct tgec_mdio_controller {
+ #define MDIO_STAT_CLKDIV(x)	(((x) & 0x1ff) << 7)
+ #define MDIO_STAT_BSY		BIT(0)
+ #define MDIO_STAT_RD_ER		BIT(1)
++#define MDIO_STAT_HOLD(x)	(((x) & 0x7) << 2)
++#define MDIO_STAT_HOLD_5_CLK	2
+ #define MDIO_STAT_PRE_DIS	BIT(5)
+ #define MDIO_CTL_DEV_ADDR(x) 	(x & 0x1f)
+ #define MDIO_CTL_PORT_ADDR(x)	((x & 0x1f) << 5)
+@@ -349,6 +351,18 @@ static int xgmac_mdio_set_mdc_freq(struct mii_bus *bus)
+ 	mdio_stat = xgmac_read32(&regs->mdio_stat, priv->is_little_endian);
+ 	mdio_stat &= ~MDIO_STAT_CLKDIV(0x1ff);
+ 	mdio_stat |= MDIO_STAT_CLKDIV(div);
++
++	/* The MDIO hold time is 2 * HOLD + 1 cycles of the input clock, and
++	 * one MDC period is 2 * div + 1 of them. Firmware may have left a
++	 * hold time fit for a slower MDC. Once it reaches a whole MDC period,
++	 * read data arrives shifted by one bit.
++	 *
++	 * Program the value recommended by the mEMAC documentation, 5 cycles.
++	 * This is less than half of the shortest MDC period accepted above.
++	 */
++	mdio_stat &= ~MDIO_STAT_HOLD(0x7);
++	mdio_stat |= MDIO_STAT_HOLD(MDIO_STAT_HOLD_5_CLK);
++
+ 	xgmac_write32(mdio_stat, &regs->mdio_stat, priv->is_little_endian);
+ 	return 0;
+ }
+-- 
+2.53.1
+
