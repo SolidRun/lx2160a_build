@@ -26,44 +26,39 @@ which starts with the short commit hash of this repository that the image was bu
 The matching package for this example is `linux-headers-54e7036.tar`.
 A suffix `-dirty` after the hash indicates a build from a locally modified source tree, with no published package.
 
-### Preparations for Cross-Build on x86_64 Host
+### Preparations
 
-Modules should be compiled in the same environment as the original images:
-x86_64 host, Debian 10, `apt-get install crossbuild-essential-arm64`.
+The kernel headers package has no compiled programs, it can be used on build hosts of any architecture.
 
-### Preparations for Native Build on LX2160
+The compiler must be the same major version as the one that built the kernel, see `/proc/version`.
+Current images are built with GCC 14, on Debian 13.
 
-The kernel headers package includes binary programs built for x86_64.
-For a native build QEMU user-mode emulation packages must be installed and configured,
-to allow transparent execution of these programs:
+For a cross-build, e.g. on Debian 13:
 
-    apt-get update
-    apt-get install qemu-user-binfmt
+    apt-get install build-essential crossbuild-essential-arm64
 
-Install amd64 library dependencies:
+For a native build on LX2160, e.g. on Ubuntu 24.04:
 
-       apt-get install libc6-amd64-cross
-       ln -sv /lib /lib64
-       ln -sv /usr/x86_64-linux-gnu/lib/ld-linux-x86-64.so.2 /lib/ld-linux-x86-64.so.2
-       ln -sv /usr/x86_64-linux-gnu/lib /usr/lib/x86_64-linux-gnu
-
-Install native toolchain:
-
-    apt-get install build-essential ca-certificates
+    apt-get install build-essential gcc-14
 
 ### Compiling the Module
 
-After configuration of the build host according to the previous steps,
-a ficticious module may be compiled for binary images `20240328-ec11295/lx2160acex7_2000_700_*_*-ec11295.img.xz` using the steps below:
+A ficticious module may be compiled for binary images `20240328-ec11295/lx2160acex7_2000_700_*_*-ec11295.img.xz` using the steps below:
 
 ```
 wget https://images.solid-run.com/LX2k/lx2160a_build/20240328-ec11295/linux-headers-ec11295.tar.xz
 mkdir linux-headers-ec11295
 tar -C linux-headers-ec11295 -xf linux-headers-ec11295.tar.xz
 
+# once: build the programs used for compiling modules
+./linux-headers-ec11295/build-hostprogs.sh
+
 cd kernel-mod-src
 
+# cross-build
 make -C ../linux-headers-ec11295/ CROSS_COMPILE=aarch64-linux-gnu- ARCH=arm64 M="$PWD" modules
+# native build on LX2160
+make -C ../linux-headers-ec11295/ CC=gcc-14 M="$PWD" modules
 ls *.ko
 ```
 
