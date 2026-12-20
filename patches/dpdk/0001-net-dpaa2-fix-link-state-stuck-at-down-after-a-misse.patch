@@ -1,0 +1,105 @@
+From 510ee8cf0946e527f5452ff7f76710576fbc05b0 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Sun, 20 Dec 2026 12:34:22 +0100
+Subject: [PATCH] net/dpaa2: fix link state stuck at down after a missed link
+ up
+
+With link interrupts enabled, the link state of a port is taken from the
+dpni only when its link interrupt fires. A link up is lost in two places,
+and the port then stays down until the next link change:
+
+- dpaa2_dev_start() reads the link state right after enabling the dpni,
+  and enables the link interrupt only at its end. A link that comes up in
+  between raises no interrupt.
+
+- dpaa2_interrupt_handler() reads the link state and clears the interrupt
+  status afterwards. A link change between the two is cleared unseen.
+
+On an LX2162A Clearfog with MC firmware 10.39.0 and 11 ports with link in
+one container, testpmd then shows ports down whose dpni has link:
+
+  0    1A:36:E9:98:7C:AB dpni.9       net_dpaa2      down     1 Gbps
+
+  # restool dpni info dpni.9
+  link status: 1 - up
+
+At each start of testpmd this is so for 5 to 6 of the 11 ports, the
+copper ports whose link comes up within 20 ms. With every port's link
+going down and up again within 20 ms, 15 to 19 ports are left down in
+12 rounds.
+
+Read the link state again once the link interrupt is enabled, and clear
+the interrupt status before reading the link state in the handler, so
+that a later change raises the interrupt again.
+
+With both changes no port is left down in 6 starts and in 49 rounds.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ drivers/net/dpaa2/dpaa2_ethdev.c | 29 +++++++++++++++++++++--------
+ 1 file changed, 21 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/net/dpaa2/dpaa2_ethdev.c b/drivers/net/dpaa2/dpaa2_ethdev.c
+index d550ba510d..7bb7881352 100644
+--- a/drivers/net/dpaa2/dpaa2_ethdev.c
++++ b/drivers/net/dpaa2/dpaa2_ethdev.c
+@@ -1156,6 +1156,7 @@ dpaa2_interrupt_handler(void *param)
+ 	int ret;
+ 	int irq_index = DPNI_IRQ_INDEX;
+ 	unsigned int status = 0, clear = 0;
++	bool link_changed = false;
+ 
+ 	PMD_INIT_FUNC_TRACE();
+ 
+@@ -1169,20 +1170,26 @@ dpaa2_interrupt_handler(void *param)
+ 	if (unlikely(ret)) {
+ 		DPAA2_PMD_ERR("Can't get irq status (err %d)", ret);
+ 		clear = 0xffffffff;
+-		goto out;
+-	}
+-
+-	if (status & DPNI_IRQ_EVENT_LINK_CHANGED) {
++	} else if (status & DPNI_IRQ_EVENT_LINK_CHANGED) {
+ 		clear = DPNI_IRQ_EVENT_LINK_CHANGED;
+-		dpaa2_dev_link_update(dev, 0);
+-		/* calling all the apps registered for link status event */
+-		rte_eth_dev_callback_process(dev, RTE_ETH_EVENT_INTR_LSC, NULL);
++		link_changed = true;
+ 	}
+-out:
++
++	/* Clear the event before reading the link state. A link change that
++	 * arrives after the read then raises the interrupt again. Cleared
++	 * after the read, it would be lost, and the port would keep a stale
++	 * link state until the next change.
++	 */
+ 	ret = dpni_clear_irq_status(dpni, CMD_PRI_LOW, priv->token,
+ 				    irq_index, clear);
+ 	if (unlikely(ret))
+ 		DPAA2_PMD_ERR("Can't clear irq status (err %d)", ret);
++
++	if (link_changed) {
++		dpaa2_dev_link_update(dev, 0);
++		/* calling all the apps registered for link status event */
++		rte_eth_dev_callback_process(dev, RTE_ETH_EVENT_INTR_LSC, NULL);
++	}
+ }
+ 
+ static int
+@@ -1306,6 +1313,12 @@ dpaa2_dev_start(struct rte_eth_dev *dev)
+ 
+ 		/* enable dpni_irqs */
+ 		dpaa2_eth_setup_irqs(dev, 1);
++
++		/* The link state was read when the dpni was enabled. A link
++		 * that came up since then, before its interrupt was enabled,
++		 * raised no interrupt: read the state again.
++		 */
++		dpaa2_dev_link_update(dev, 0);
+ 	}
+ 
+ 	/* Change the tx burst function if ordered queues are used */
+-- 
+2.53.1
+
