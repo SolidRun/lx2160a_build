@@ -1,0 +1,45 @@
+From 35fb465ac3b8f8de399d9c6ec4d78bfac1e07f92 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Wed, 16 Dec 2026 11:49:48 +0000
+Subject: [PATCH 70/73] net: dpaa2-mac: do not report a successful driver
+ attach as an error
+
+device_attach() returns 1 when a driver was bound to the device, 0 when
+no driver matched and a negative error code on failure.
+dpaa2_mac_driver_attach() treats every non-zero value as a failure, so
+each time the standalone dpmac driver takes over a dpmac released by
+dpaa2-eth or dpaa2-switch the kernel logs:
+
+  fsl_dpaa2_mac dpmac.3: Error in attaching the fsl_dpaa2_mac driver
+
+Only report negative return values.
+
+Fixes: f7f5b243f552 ("dpaa2-mac: probe standalone DPMAC objects")
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+(cherry picked from commit 98dddb172f4c30b7b36ef9acbdc6cad4a5721a5a)
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/ethernet/freescale/dpaa2/dpaa2-mac.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac.c
+index 7f197b49cc2c4..175795c7925c5 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac.c
+@@ -682,8 +682,11 @@ void dpaa2_mac_driver_attach(struct fsl_mc_device *dpmac_dev)
+ 	int err;
+ 
+ 	if (dev && dev->driver == NULL && drv) {
++		/* device_attach() returns 1 if a driver was bound, 0 if no
++		 * driver matched, and a negative error code otherwise.
++		 */
+ 		err = device_attach(dev);
+-		if (err && err != -EAGAIN)
++		if (err < 0 && err != -EAGAIN)
+ 			dev_err(dev, "Error in attaching the fsl_dpaa2_mac driver\n");
+ 	}
+ }
+-- 
+2.53.1
+

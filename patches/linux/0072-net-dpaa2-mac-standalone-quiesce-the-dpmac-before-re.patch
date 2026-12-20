@@ -1,0 +1,231 @@
+From fb40d8edcf7a6b1fc950ce509d52816cd70ce002 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Wed, 16 Dec 2026 11:51:51 +0000
+Subject: [PATCH 72/73] net: dpaa2-mac-standalone: quiesce the dpmac before
+ releasing it
+
+When a dpni or dpsw port is connected to a dpmac, dpaa2-eth and
+dpaa2-switch call dpaa2_mac_driver_detach() to unbind the standalone
+driver, and then manage the dpmac themselves. dpaa2_mac_remove()
+must therefore hand over a dpmac with nothing left running. It does not:
+
+- phylink is started either by ndo_open or by the IRQ handler, on a
+  "link up request" of the MC firmware. Judging by the log below the
+  firmware sends that request when the dpmac gets connected to an
+  enabled dpni, at the very moment the dpni takes the dpmac over. Only
+  a phylink started by ndo_open is stopped, as part of
+  unregister_netdev(). One started by the IRQ handler is destroyed
+  while running: its link poll timer stays armed and the SerDes lane
+  keeps its power count.
+
+- The IRQ is torn down after the netdev was unregistered, so the handler
+  can start phylink on an unregistered netdev.
+
+- fsl_mc_free_irqs() returns the IRQ to the resource pool while the
+  handler is still requested, it is only freed by devres after the
+  netdev has been freed.
+
+Seen on the LX2160A Clearfog CX when dpni.3 is reconnected to dpmac.3
+while its netdev is up:
+
+  fsl_dpaa2_mac dpmac.3 mac3: configuring for inband/10gbase-r link mode
+  fsl_dpaa2_mac dpmac.3 mac3 (unregistering): Link is Up - 10Gbps/Full
+  phy phy-1ea0000.phy.7: phy_power_on was called before phy_init
+  WARNING: CPU: 11 PID: 0 at kernel/time/timer.c:1738 __run_timers+0x31c/0x350
+
+Because of the stale power count the next owner's phy_power_on() does
+not reach the lane driver, which powered the lane down in its init
+callback: the lane stays off until reboot.
+
+In remove, first disable and free the IRQ, then stop a phylink that is
+still started, and only then unregister the netdev and disconnect.
+
+In probe, request the IRQ after dpaa2_mac_connect() has created the
+phylink instance the handler operates on, and make the handler ignore
+requests for a dpmac that has no phylink.
+
+While at it drop the reference fsl_mc_get_endpoint() returns, which
+probe leaked on every attempt.
+
+Fixes: f7f5b243f552 ("dpaa2-mac: probe standalone DPMAC objects")
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+(cherry picked from commit 317c634cba9c88a56978e9e574260a2b6ce22e7e)
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ .../freescale/dpaa2/dpaa2-mac-standalone.c    | 79 ++++++++++++++-----
+ 1 file changed, 59 insertions(+), 20 deletions(-)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac-standalone.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac-standalone.c
+index 2630f5b207627..f9b332db33159 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac-standalone.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac-standalone.c
+@@ -89,6 +89,10 @@ static irqreturn_t dpaa2_mac_irq_handler(int irq_num, void *arg)
+ 		return IRQ_HANDLED;
+ 	}
+ 
++	/* Only a dpmac of type PHY has a phylink instance */
++	if (!dpaa2_mac_is_type_phy(priv))
++		goto out;
++
+ 	rtnl_lock();
+ 	if (status & DPMAC_IRQ_EVENT_LINK_CFG_REQ)
+ 		dpaa2_mac_ksettings_change(priv);
+@@ -108,6 +112,7 @@ static irqreturn_t dpaa2_mac_irq_handler(int irq_num, void *arg)
+ 	}
+ 	rtnl_unlock();
+ 
++out:
+ 	dpmac_clear_irq_status(priv->mc_io, 0, dpmac_dev->mc_handle,
+ 			       DPMAC_IRQ_INDEX, status);
+ 
+@@ -142,17 +147,19 @@ static int dpaa2_mac_setup_irqs(struct fsl_mc_device *mc_dev)
+ 				 DPMAC_IRQ_EVENT_LINK_DOWN_REQ);
+ 	if (err) {
+ 		dev_err(&mc_dev->dev, "dpmac_set_irq_mask err %d\n", err);
+-		goto free_irq;
++		goto free_devm_irq;
+ 	}
+ 	err = dpmac_set_irq_enable(mc_dev->mc_io, 0, mc_dev->mc_handle,
+ 				   DPMAC_IRQ_INDEX, 1);
+ 	if (err) {
+ 		dev_err(&mc_dev->dev, "dpmac_set_irq_enable err %d\n", err);
+-		goto free_irq;
++		goto free_devm_irq;
+ 	}
+ 
+ 	return 0;
+ 
++free_devm_irq:
++	devm_free_irq(&mc_dev->dev, irq->msi_desc->irq, &mc_dev->dev);
+ free_irq:
+ 	fsl_mc_free_irqs(mc_dev);
+ 
+@@ -168,9 +175,26 @@ static void dpaa2_mac_teardown_irqs(struct fsl_mc_device *mc_dev)
+ 	if (err)
+ 		dev_err(&mc_dev->dev, "dpmac_set_irq_enable err %d\n", err);
+ 
++	/* Free the handler before its IRQ goes back to the pool, this also
++	 * waits for a handler that is still running.
++	 */
++	devm_free_irq(&mc_dev->dev, mc_dev->irqs[0]->msi_desc->irq, &mc_dev->dev);
+ 	fsl_mc_free_irqs(mc_dev);
+ }
+ 
++/* Stop a phylink that was started on request of the MC firmware. Must be
++ * called with the IRQ torn down, so that it cannot be started again.
++ */
++static void dpaa2_mac_quiesce(struct dpaa2_mac *priv)
++{
++	rtnl_lock();
++	if (dpaa2_mac_is_type_phy(priv) && priv->phy_req_state) {
++		phylink_stop(priv->phylink);
++		priv->phy_req_state = 0;
++	}
++	rtnl_unlock();
++}
++
+ #ifdef CONFIG_FSL_DPAA2_MAC_NETDEVS
+ 
+ static int dpaa2_mac_netdev_open(struct net_device *net_dev)
+@@ -309,10 +333,14 @@ static int dpaa2_mac_probe(struct fsl_mc_device *mc_dev)
+ 	 * take care of anything related to MAC/PHY
+ 	 */
+ 	peer_dev = fsl_mc_get_endpoint(mc_dev, 0);
+-	if (!IS_ERR_OR_NULL(peer_dev) && peer_dev->dev.type == &fsl_mc_bus_dpni_type)
+-		return -EPROBE_DEFER;
+-	if (!IS_ERR_OR_NULL(peer_dev) && peer_dev->dev.type == &fsl_mc_bus_dpsw_type)
+-		return -EPROBE_DEFER;
++	if (!IS_ERR_OR_NULL(peer_dev)) {
++		bool has_owner = peer_dev->dev.type == &fsl_mc_bus_dpni_type ||
++				 peer_dev->dev.type == &fsl_mc_bus_dpsw_type;
++
++		put_device(&peer_dev->dev);
++		if (has_owner)
++			return -EPROBE_DEFER;
++	}
+ 
+ 	net_dev = alloc_etherdev(sizeof(*priv));
+ 	if (!net_dev) {
+@@ -343,20 +371,23 @@ static int dpaa2_mac_probe(struct fsl_mc_device *mc_dev)
+ 	if (err)
+ 		goto free_portal;
+ 
+-	err = dpaa2_mac_setup_irqs(mc_dev);
+-	if (err) {
+-		err = -EFAULT;
+-		goto close_mac;
+-	}
+-
+ 	if (dpaa2_mac_is_type_phy(priv)) {
+ 		err = dpaa2_mac_connect(priv);
+ 		if (err) {
+-			dev_err(dev, "Error connecting to the MAC endpoint\n");
+-			goto teardown_irqs;
++			dev_err_probe(dev, err, "Error connecting to the MAC endpoint\n");
++			goto close_mac;
+ 		}
+ 	}
+ 
++	/* The IRQ handler starts and stops phylink: enable it only once
++	 * phylink exists.
++	 */
++	err = dpaa2_mac_setup_irqs(mc_dev);
++	if (err) {
++		err = -EFAULT;
++		goto disconnect_mac;
++	}
++
+ #ifdef CONFIG_FSL_DPAA2_MAC_NETDEVS
+ 	snprintf(net_dev->name, IFNAMSIZ, "mac%d", mc_dev->obj_desc.id);
+ 
+@@ -367,19 +398,20 @@ static int dpaa2_mac_probe(struct fsl_mc_device *mc_dev)
+ 	err = register_netdev(net_dev);
+ 	if (err) {
+ 		dev_err(dev, "register_netdev error %d\n", err);
+-		goto disconnect_mac;
++		goto teardown_irqs;
+ 	}
+ #endif
+ 
+ 	return 0;
+ 
+ #ifdef CONFIG_FSL_DPAA2_MAC_NETDEVS
++teardown_irqs:
++	dpaa2_mac_teardown_irqs(mc_dev);
++	dpaa2_mac_quiesce(priv);
++#endif
+ disconnect_mac:
+ 	if (dpaa2_mac_is_type_phy(priv))
+ 		dpaa2_mac_disconnect(priv);
+-#endif
+-teardown_irqs:
+-	dpaa2_mac_teardown_irqs(mc_dev);
+ close_mac:
+ 	dpaa2_mac_close(priv);
+ free_portal:
+@@ -396,12 +428,19 @@ static int dpaa2_mac_remove(struct fsl_mc_device *mc_dev)
+ 	struct net_device *net_dev = dev_get_drvdata(dev);
+ 	struct dpaa2_mac *priv = netdev_priv(net_dev);
+ 
++	/* The dpmac is handed to its next owner, e.g. a dpni that was just
++	 * connected to it. Leave nothing running: first silence the IRQ,
++	 * which can start phylink at any time, then stop a phylink the IRQ
++	 * handler has started. One started by ndo_open is stopped when the
++	 * netdev is unregistered.
++	 */
++	dpaa2_mac_teardown_irqs(mc_dev);
++	dpaa2_mac_quiesce(priv);
++
+ #ifdef CONFIG_FSL_DPAA2_MAC_NETDEVS
+ 	unregister_netdev(net_dev);
+ #endif
+ 
+-	dpaa2_mac_teardown_irqs(mc_dev);
+-
+ 	if (dpaa2_mac_is_type_phy(priv))
+ 		dpaa2_mac_disconnect(priv);
+ 	dpaa2_mac_close(priv);
+-- 
+2.53.1
+

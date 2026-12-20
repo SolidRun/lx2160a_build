@@ -1,0 +1,64 @@
+From d75c9a73d21079920969bc1d3c6577c7eb46197e Mon Sep 17 00:00:00 2001
+From: Ioana Ciornei <ioana.ciornei@nxp.com>
+Date: Tue, 19 Dec 2023 13:59:30 +0200
+Subject: [PATCH 57/73] dpaa2-switch: do not clear any interrupts automatically
+
+The DPSW object has multiple event sources multiplexed over the same
+IRQ. The driver has the capability to configure only some of these
+events to trigger the IRQ.
+
+The dpsw_get_irq_status() can clear events automatically based on the
+value stored in the 'status' variable passed to it. We don't want that
+to happen because we could get into a situation when we are clearing
+more events than we actually handled.
+
+Just resort to manually clearing the events that we handled. Also, since
+status is not used on the out path we remove its initialization to zero.
+
+This change does not have a user-visible effect because the dpaa2-switch
+driver enables and handles all the DPSW events which exist at the
+moment.
+
+Signed-off-by: Ioana Ciornei <ioana.ciornei@nxp.com>
+Reviewed-by: Simon Horman <horms@kernel.org>
+Signed-off-by: David S. Miller <davem@davemloft.net>
+(cherry picked from commit f6da276479c63ca29774bc331a537b92f0550c45)
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+(cherry picked from commit 9976d8ef6e04b1c5de2be92956aedccbebebcc17)
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+index ef49c476f874a..da03b63e5044f 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+@@ -1655,9 +1655,9 @@ static irqreturn_t dpaa2_switch_irq0_handler_thread(int irq_num, void *arg)
+ 	struct device *dev = (struct device *)arg;
+ 	struct ethsw_core *ethsw = dev_get_drvdata(dev);
+ 	struct ethsw_port_priv *port_priv;
+-	u32 status = ~0;
+ 	int err, if_id;
+ 	bool had_mac;
++	u32 status;
+ 
+ 	err = dpsw_get_irq_status(ethsw->mc_io, 0, ethsw->dpsw_handle,
+ 				  DPSW_IRQ_INDEX_IF, &status);
+@@ -1685,12 +1685,12 @@ static irqreturn_t dpaa2_switch_irq0_handler_thread(int irq_num, void *arg)
+ 			dpaa2_switch_port_connect_mac(port_priv);
+ 	}
+ 
+-out:
+ 	err = dpsw_clear_irq_status(ethsw->mc_io, 0, ethsw->dpsw_handle,
+ 				    DPSW_IRQ_INDEX_IF, status);
+ 	if (err)
+ 		dev_err(dev, "Can't clear irq status (err %d)\n", err);
+ 
++out:
+ 	return IRQ_HANDLED;
+ }
+ 
+-- 
+2.53.1
+

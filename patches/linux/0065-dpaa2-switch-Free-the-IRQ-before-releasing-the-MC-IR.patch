@@ -1,0 +1,46 @@
+From 076f1e564ef2c4ad3e43ce362909db6a1175d220 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Tue, 8 Dec 2026 14:13:21 +0000
+Subject: [PATCH 65/73] dpaa2-switch: Free the IRQ before releasing the MC IRQ
+ resources
+
+The IRQ was requested with devm_request_threaded_irq().
+fsl_mc_free_irqs() returns IRQ resources to the MC resource pool without
+freeing the handler. An interrupt can therefore access the freed port
+netdevs before devres releases the IRQ.
+
+Explicitly free the managed IRQ before returning its resource to the
+pool. This also waits for an in-flight handler.
+
+Fixes: f48298d3fbfa ("staging: dpaa2-switch: move the driver out of staging")
+Assisted-by: LLM
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+(cherry picked from commit 799c9f5e09b7a4b2b3c35d2730c7d76404f99c72)
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+index 64a10d1bfa2ac..94efb560c28bc 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+@@ -1769,6 +1769,7 @@ static void dpaa2_switch_teardown_irqs(struct fsl_mc_device *sw_dev)
+ {
+ 	struct device *dev = &sw_dev->dev;
+ 	struct ethsw_core *ethsw = dev_get_drvdata(dev);
++	struct fsl_mc_device_irq *irq = sw_dev->irqs[DPSW_IRQ_INDEX_IF];
+ 	int err;
+ 
+ 	err = dpsw_set_irq_enable(ethsw->mc_io, 0, ethsw->dpsw_handle,
+@@ -1776,6 +1777,7 @@ static void dpaa2_switch_teardown_irqs(struct fsl_mc_device *sw_dev)
+ 	if (err)
+ 		dev_err(dev, "dpsw_set_irq_enable err %d\n", err);
+ 
++	devm_free_irq(dev, irq->msi_desc->irq, dev);
+ 	fsl_mc_free_irqs(sw_dev);
+ }
+ 
+-- 
+2.53.1
+
