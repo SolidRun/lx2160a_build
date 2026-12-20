@@ -1,0 +1,95 @@
+From 0e3702ae3a28aa75a29d463857dd7f2cc1137d10 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Sun, 20 Dec 2026 21:29:44 +0100
+Subject: [PATCH] lx2160acex6: evb, lx2162asom: clearfog: use default recycle
+ ports
+
+With both recycle ports limited to 1G, the management complex fails to
+stop the control interface of a dpsw when the switch driver is unbound:
+
+  eiop_ifp_tx_graceful_stop: Graceful stop can not be executed, BSY bit is not cleared
+  dpsw_ctrl_if_disable: DPSW.0: ctrl_if_disable() failed with -110
+  dpbp_deallocate_buffers: Fail to release 6 buffer(s) from bpid 13
+
+After a few such teardowns ls-addsw fails, and eventually the management
+complex stops answering commands.
+
+The limit reduces the FIFO space reserved for the recycle ports, which
+these boards do not need for their number of macs. Drop it, so that the
+recycle ports get their default configuration.
+
+Tested on LX2162A Clearfog with serdes 2 protocol 9.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ config/lx2160a/LX2160A-CEX6/evb-s1_3-s2_0-dpc.dts     | 10 ----------
+ config/lx2162a/LX2162A-SOM/clearfog-s1_3-s2_7-dpc.dts | 10 ----------
+ config/lx2162a/LX2162A-SOM/clearfog-s1_3-s2_9-dpc.dts | 10 ----------
+ 3 files changed, 30 deletions(-)
+
+diff --git a/config/lx2160a/LX2160A-CEX6/evb-s1_3-s2_0-dpc.dts b/config/lx2160a/LX2160A-CEX6/evb-s1_3-s2_0-dpc.dts
+index 310604f..18dbb52 100644
+--- a/config/lx2160a/LX2160A-CEX6/evb-s1_3-s2_0-dpc.dts
++++ b/config/lx2160a/LX2160A-CEX6/evb-s1_3-s2_0-dpc.dts
+@@ -62,16 +62,6 @@
+ 	};
+ 
+ 	board_info {
+-		recycle_ports {
+-			recycle@1 {
+-				max_rate = "1G";
+-			};
+-
+-			recycle@2 {
+-				max_rate = "1G";
+-			};
+-		};
+-
+ 		ports {
+ 			/* Serdes 1 */
+ 			mac@3 {
+diff --git a/config/lx2162a/LX2162A-SOM/clearfog-s1_3-s2_7-dpc.dts b/config/lx2162a/LX2162A-SOM/clearfog-s1_3-s2_7-dpc.dts
+index 6176e88..38ae9f1 100644
+--- a/config/lx2162a/LX2162A-SOM/clearfog-s1_3-s2_7-dpc.dts
++++ b/config/lx2162a/LX2162A-SOM/clearfog-s1_3-s2_7-dpc.dts
+@@ -62,16 +62,6 @@
+ 	};
+ 
+ 	board_info {
+-		recycle_ports {
+-			recycle@1 {
+-				max_rate = "1G";
+-			};
+-
+-			recycle@2 {
+-				max_rate = "1G";
+-			};
+-		};
+-
+ 		ports {
+ 			/* Serdes 1 */
+ 			mac@3 {
+diff --git a/config/lx2162a/LX2162A-SOM/clearfog-s1_3-s2_9-dpc.dts b/config/lx2162a/LX2162A-SOM/clearfog-s1_3-s2_9-dpc.dts
+index 3d25ae5..a0eb88e 100644
+--- a/config/lx2162a/LX2162A-SOM/clearfog-s1_3-s2_9-dpc.dts
++++ b/config/lx2162a/LX2162A-SOM/clearfog-s1_3-s2_9-dpc.dts
+@@ -62,16 +62,6 @@
+ 	};
+ 
+ 	board_info {
+-		recycle_ports {
+-			recycle@1 {
+-				max_rate = "1G";
+-			};
+-
+-			recycle@2 {
+-				max_rate = "1G";
+-			};
+-		};
+-
+ 		ports {
+ 			/* Serdes 1 */
+ 			mac@3 {
+-- 
+2.53.1
+
