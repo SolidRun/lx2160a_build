@@ -1,0 +1,44 @@
+From 408a05934e7d50b92424a02a7d4f6314c43371e0 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Mon, 21 Dec 2026 10:45:14 +0100
+Subject: [PATCH 19/21] dpaa2-switch: Clear the cached link state when a port
+ is stopped
+
+Without a MAC managed by phylink, the carrier and the TX queues of a
+port follow the link state reported by firmware, and are only changed
+when that state differs from the one cached in port_priv->link_state.
+
+The stop callback sets the carrier off and stops the TX queues, but
+keeps the cached state. Link events are ignored while the port is down,
+so a port stopped with link up keeps a cached state of up. When it is
+opened again, the link up event matches the cached state and is dropped:
+the port has no carrier and its TX queues stay stopped until the link
+goes down and up again.
+
+This is seen on a port connected to a DPNI, after setting the port down
+and up.
+
+Clear the cached link state in the stop callback.
+
+Fixes: 2cde6410c13d ("staging: dpaa2-ethsw: ignore state interrupts when the interface is not running")
+Assisted-by: LLM
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+index 93c44408b9b8..500ce38473f5 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+@@ -908,6 +908,7 @@ static int dpaa2_switch_port_stop(struct net_device *netdev)
+ 	} else {
+ 		netif_tx_stop_all_queues(netdev);
+ 		netif_carrier_off(netdev);
++		port_priv->link_state = 0;
+ 	}
+ 
+ 	mutex_unlock(&port_priv->mac_lock);
+-- 
+2.53.1
+
