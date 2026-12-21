@@ -1,0 +1,57 @@
+From 8edc84ac6d6d2907355f7ef830641ecb9f7cffb6 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Mon, 21 Dec 2026 11:43:08 +0100
+Subject: [PATCH] dpaa2-eth: Remove the debugfs root after unregistering the
+ driver
+
+The module exit function removes the debugfs root directory before it
+unregisters the driver. Removing the root also removes the directory of
+each DPNI below it, so the remove callback of each device then calls
+debugfs_remove_recursive() on a dentry that is already gone:
+
+  Unable to handle kernel NULL pointer dereference at virtual address 0000000000000098
+  Call trace:
+   down_write+0x70/0xc0 (P)
+   __simple_recursive_removal+0x64/0x208
+   simple_recursive_removal+0x1c/0x38
+   debugfs_remove+0x60/0x90
+   dpaa2_dbg_remove+0x20/0x40 [fsl_dpaa2_eth]
+   dpaa2_eth_remove+0x3c/0x1e0 [fsl_dpaa2_eth]
+   fsl_mc_remove+0x24/0x40
+   device_remove+0x54/0x90
+   device_release_driver_internal+0x1e0/0x240
+   driver_detach+0x54/0xc0
+   bus_remove_driver+0x74/0xd0
+   driver_unregister+0x38/0x78
+   fsl_mc_driver_unregister+0x18/0x30
+   dpaa2_eth_driver_exit+0x1c/0x1088 [fsl_dpaa2_eth]
+   __arm64_sys_delete_module+0x1bc/0x2a0
+
+This happens on every rmmod of fsl_dpaa2_eth with a DPNI bound.
+
+Unregister the driver first, in the reverse order of module init.
+
+Fixes: 091a19ea6e34 ("dpaa2-eth: add debugfs statistics")
+Assisted-by: LLM
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
+index 23fc7bae48ab..87cbfed8b8a3 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
+@@ -5200,8 +5200,8 @@ static int __init dpaa2_eth_driver_init(void)
+ 
+ static void __exit dpaa2_eth_driver_exit(void)
+ {
+-	dpaa2_eth_dbg_exit();
+ 	fsl_mc_driver_unregister(&dpaa2_eth_driver);
++	dpaa2_eth_dbg_exit();
+ }
+ 
+ module_init(dpaa2_eth_driver_init);
+-- 
+2.53.1
+
