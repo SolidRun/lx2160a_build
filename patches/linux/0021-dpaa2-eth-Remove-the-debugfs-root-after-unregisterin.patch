@@ -1,17 +1,19 @@
-From 8edc84ac6d6d2907355f7ef830641ecb9f7cffb6 Mon Sep 17 00:00:00 2001
+From 159614a5e2e3fc4c76e18601728451b0144be9d6 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 21 Dec 2026 11:43:08 +0100
-Subject: [PATCH] dpaa2-eth: Remove the debugfs root after unregistering the
- driver
+Subject: [PATCH 21/23] dpaa2-eth: Remove the debugfs root after unregistering
+ the driver
 
-The module exit function removes the debugfs root directory before it
-unregisters the driver. Removing the root also removes the directory of
-each DPNI below it, so the remove callback of each device then calls
-debugfs_remove_recursive() on a dentry that is already gone:
+dpaa2_eth_driver_exit() removes the debugfs root directory before it
+unregisters the driver. This also removes the directory of each DPNI
+below the root, while priv->dbg.dir of each DPNI still points to its
+removed directory. When the driver is unregistered, dpaa2_eth_remove()
+calls dpaa2_dbg_remove(), which passes this stale pointer to
+debugfs_remove_recursive():
 
   Unable to handle kernel NULL pointer dereference at virtual address 0000000000000098
   Call trace:
-   down_write+0x70/0xc0 (P)
+   down_write+0x70/0xc0
    __simple_recursive_removal+0x64/0x208
    simple_recursive_removal+0x1c/0x38
    debugfs_remove+0x60/0x90
@@ -27,22 +29,22 @@ debugfs_remove_recursive() on a dentry that is already gone:
    dpaa2_eth_driver_exit+0x1c/0x1088 [fsl_dpaa2_eth]
    __arm64_sys_delete_module+0x1bc/0x2a0
 
-This happens on every rmmod of fsl_dpaa2_eth with a DPNI bound.
+This happens on every rmmod of fsl_dpaa2_eth with a DPNI bound to the
+driver.
 
-Unregister the driver first, in the reverse order of module init.
+Unregister the driver before removing the debugfs root.
 
 Fixes: 091a19ea6e34 ("dpaa2-eth: add debugfs statistics")
-Assisted-by: LLM
 Signed-off-by: Josua Mayer <josua@solid-run.com>
 ---
  drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-index 23fc7bae48ab..87cbfed8b8a3 100644
+index 056e54383cee..5da0137b7d4a 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-@@ -5200,8 +5200,8 @@ static int __init dpaa2_eth_driver_init(void)
+@@ -5193,8 +5193,8 @@ static int __init dpaa2_eth_driver_init(void)
  
  static void __exit dpaa2_eth_driver_exit(void)
  {

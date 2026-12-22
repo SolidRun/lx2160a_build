@@ -1,7 +1,7 @@
-From ef5b38b7ad2d90538ddd72e5aa425d1ce671ed96 Mon Sep 17 00:00:00 2001
+From e42816db0b9ac422b8dfe87a9e86bfd6f7f627c3 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 8 Dec 2026 14:13:21 +0000
-Subject: [PATCH 04/12] dpaa2-switch: Free the IRQ before releasing the MC IRQ
+Subject: [PATCH 04/23] dpaa2-switch: Free the IRQ before releasing the MC IRQ
  resources
 
 The IRQ was requested with devm_request_threaded_irq().
@@ -10,10 +10,9 @@ freeing the handler. An interrupt can therefore access the freed port
 netdevs before devres releases the IRQ.
 
 Explicitly free the managed IRQ before returning its resource to the
-pool. This also waits for an in-flight handler.
+pool. This also waits for a running handler to finish.
 
-Fixes: f48298d3fbfa ("staging: dpaa2-switch: move the driver out of staging")
-Assisted-by: LLM
+Fixes: 44baaa43d7cc ("staging: fsl-dpaa2/ethsw: Add Freescale DPAA2 Ethernet Switch driver")
 Signed-off-by: Josua Mayer <josua@solid-run.com>
 ---
  drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c | 2 ++
@@ -40,5 +39,5 @@ index fe8ac5e85259..8e76e59a54db 100644
  }
  
 -- 
-2.47.3
+2.53.1
 

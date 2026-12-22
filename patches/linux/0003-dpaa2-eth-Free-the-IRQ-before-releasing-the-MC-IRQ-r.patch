@@ -1,7 +1,7 @@
-From 0bfaad3584a148e99c5ac822b31479c0df13d524 Mon Sep 17 00:00:00 2001
+From 99c285cb25a1a9d195cdfe88ada952939cea4721 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 8 Dec 2026 14:13:21 +0000
-Subject: [PATCH 03/12] dpaa2-eth: Free the IRQ before releasing the MC IRQ
+Subject: [PATCH 03/23] dpaa2-eth: Free the IRQ before releasing the MC IRQ
  resources
 
 The IRQ was requested with devm_request_threaded_irq().
@@ -13,10 +13,10 @@ DPNI.
 Add dpaa2_eth_teardown_irqs() as the counterpart of
 dpaa2_eth_setup_irqs(), and call it on remove and on probe failure. It
 disables the IRQ at the DPNI, and frees the managed IRQ before returning
-its resource to the pool. This also waits for an in-flight handler.
+its resource to the pool. This also waits for a running handler to
+finish.
 
-Fixes: 34ff68465a17 ("dpaa2-eth: Move DPAA2 Ethernet driver from staging to drivers/net")
-Assisted-by: LLM
+Fixes: 6e2387e8f19e ("staging: fsl-dpaa2/eth: Add Freescale DPAA2 Ethernet driver")
 Signed-off-by: Josua Mayer <josua@solid-run.com>
 ---
  .../net/ethernet/freescale/dpaa2/dpaa2-eth.c   | 18 ++++++++++++++++--
@@ -66,5 +66,5 @@ index bb3c55d84d89..573d87a21322 100644
  	dpaa2_eth_disconnect_mac(priv);
  	dpaa2_eth_free_rings(priv);
 -- 
-2.47.3
+2.53.1
 

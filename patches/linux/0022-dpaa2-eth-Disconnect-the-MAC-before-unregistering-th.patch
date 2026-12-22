@@ -1,7 +1,7 @@
-From 8c2b780c5c402cfd02371815adb9a92839059af3 Mon Sep 17 00:00:00 2001
+From 14ecb25487967ad99912f3cdf95578be965863da Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 14 Dec 2026 19:52:17 +0100
-Subject: [PATCH 13/14] dpaa2-eth: Disconnect the MAC before unregistering the
+Subject: [PATCH 22/23] dpaa2-eth: Disconnect the MAC before unregistering the
  netdev
 
 Commit 9ccc6e0c8959 ("dpaa2-eth: unregister the netdev before
@@ -11,12 +11,12 @@ first, so that the stop callback stops phylink before it is destroyed.
 This is no longer needed, as dpaa2_eth_disconnect_mac() now stops a
 running MAC itself.
 
-It also has a side effect. phylib creates the "phydev" and
-"attached_dev" sysfs links when a PHY is attached to a registered
+This order also causes a warning on remove. phylib creates the "phydev"
+and "attached_dev" sysfs links when a PHY is attached to a registered
 netdev, and removes them on detach. A MAC connected by the "endpoint
 changed" IRQ handler has these links. On remove the PHY is detached
-after the sysfs directory of the netdev is gone, which triggers a
-warning:
+after unregister_netdev() removed the sysfs directory of the netdev,
+which triggers a warning:
 
   kernfs: can not remove 'phydev', no directory
 
@@ -24,17 +24,16 @@ Return to the original order: disconnect the MAC, then unregister the
 netdev.
 
 Fixes: 9ccc6e0c8959 ("dpaa2-eth: unregister the netdev before disconnecting from the PHY")
-Assisted-by: LLM
 Signed-off-by: Josua Mayer <josua@solid-run.com>
 ---
  drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c | 12 ++++++------
  1 file changed, 6 insertions(+), 6 deletions(-)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-index 32bfd70d33ed..45ca70468ebc 100644
+index 5da0137b7d4a..fea5c81fda24 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-@@ -5116,18 +5116,18 @@ static void dpaa2_eth_remove(struct fsl_mc_device *ls_dev)
+@@ -5124,18 +5124,18 @@ static void dpaa2_eth_remove(struct fsl_mc_device *ls_dev)
  	dpaa2_dbg_remove(priv);
  #endif
  
@@ -60,5 +59,5 @@ index 32bfd70d33ed..45ca70468ebc 100644
  	free_percpu(priv->fd);
  	free_percpu(priv->sgt_cache);
 -- 
-2.47.3
+2.53.1
 

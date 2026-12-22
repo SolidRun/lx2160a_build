@@ -1,7 +1,7 @@
-From c3cd1618dd3e51300694ff5e1911d5b8e61df43b Mon Sep 17 00:00:00 2001
+From 3edcf50da0da9588bce143982d5d35e386a7666d Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 8 Dec 2026 13:22:56 +0000
-Subject: [PATCH 02/12] net: dpaa2-mac: fix serdes phy leak on connect failure
+Subject: [PATCH 02/23] net: dpaa2-mac: fix serdes phy leak on connect failure
  and disconnect
 
 dpaa2_mac_connect() gets and initializes the SerDes phy. It does not
@@ -10,6 +10,9 @@ the phy without calling phy_exit().
 
 Exit and put the phy when dpaa2_mac_connect() fails after having
 acquired it, and exit the phy in dpaa2_mac_disconnect().
+
+Also check the return value of phy_init() and fail the connect on error,
+instead of ignoring it.
 
 Fixes: f978fe85b8d1 ("dpaa2-mac: configure the SerDes phy on a protocol change")
 Signed-off-by: Josua Mayer <josua@solid-run.com>
@@ -75,5 +78,5 @@ index 1f80a527264a..c04f1fe53b2b 100644
  	mac->serdes_phy = NULL;
  }
 -- 
-2.47.3
+2.53.1
 

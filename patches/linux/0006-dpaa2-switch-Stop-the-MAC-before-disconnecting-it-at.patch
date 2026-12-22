@@ -1,7 +1,7 @@
-From dadb3596ec3c836e3d1a51702c00b6e3bd022993 Mon Sep 17 00:00:00 2001
+From 97b2706d8c564e517736b92178bd71c079fa731a Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 8 Dec 2026 14:29:39 +0000
-Subject: [PATCH 06/21] dpaa2-switch: Stop the MAC before disconnecting it at
+Subject: [PATCH 06/23] dpaa2-switch: Stop the MAC before disconnecting it at
  runtime
 
 The "endpoint changed" IRQ handler connects and disconnects the MAC
@@ -16,6 +16,11 @@ the netdev is up is never started.
 Stop the MAC before disconnecting it, and start it after connecting it,
 if the netdev is running.
 
+Hold the RTNL lock while setting or clearing port_priv->mac and starting
+or stopping the MAC. This serializes against ndo_open() and ndo_stop(),
+which run under RTNL. dpaa2_mac_start() and dpaa2_mac_stop() must also
+be called under RTNL.
+
 phylink only manages the carrier, while the TX queues are started and
 stopped along with the link state reported by firmware. Restart the TX
 queues before starting the MAC, on connect and in the open callback, as
@@ -23,37 +28,34 @@ they may have been stopped while the link state was not managed by
 phylink. Without this a port that was up without a MAC has carrier but
 does not transmit once a MAC is connected.
 
-After stopping the MAC the carrier is off. Stop the TX queues and clear
-the cached link state to match, then read the link state from firmware,
-so that the carrier does not depend on a later link event.
+dpaa2_mac_stop() turned the carrier off, stop TX queues and clear the
+cached link state, so that the next link up reported by firmware is not
+ignored. Then read the link state from firmware, so that the carrier
+does not depend on a later link event.
 
 Fixes: 84cba72956fd ("dpaa2-switch: integrate the MAC endpoint support")
-Assisted-by: LLM
 Signed-off-by: Josua Mayer <josua@solid-run.com>
 ---
- .../ethernet/freescale/dpaa2/dpaa2-switch.c   | 32 +++++++++++++++++--
- 1 file changed, 29 insertions(+), 3 deletions(-)
+ .../ethernet/freescale/dpaa2/dpaa2-switch.c   | 27 ++++++++++++++++---
+ 1 file changed, 24 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-index 8e76e59a54db..165614ddc257 100644
+index 8e76e59a54db..465b32f43f2b 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-@@ -882,8 +882,13 @@ static int dpaa2_switch_port_open(struct net_device *netdev)
+@@ -882,8 +882,10 @@ static int dpaa2_switch_port_open(struct net_device *netdev)
  
  	dpaa2_switch_enable_ctrl_if_napi(ethsw);
  
 -	if (dpaa2_switch_port_is_type_phy(port_priv))
 +	if (dpaa2_switch_port_is_type_phy(port_priv)) {
-+		/* phylink only manages the carrier, and the txqs may have
-+		 * been stopped while the link state was managed by firmware.
-+		 */
 +		netif_tx_start_all_queues(netdev);
  		dpaa2_mac_start(port_priv->mac);
 +	}
  
  	mutex_unlock(&port_priv->mac_lock);
  
-@@ -1682,10 +1687,17 @@ static int dpaa2_switch_port_connect_mac(struct ethsw_port_priv *port_priv)
+@@ -1682,10 +1684,17 @@ static int dpaa2_switch_port_connect_mac(struct ethsw_port_priv *port_priv)
  		}
  	}
  
@@ -71,7 +73,7 @@ index 8e76e59a54db..165614ddc257 100644
  	return 0;
  
  err_close_mac:
-@@ -1701,11 +1713,23 @@ static void dpaa2_switch_port_disconnect_mac(struct ethsw_port_priv *port_priv)
+@@ -1701,11 +1710,21 @@ static void dpaa2_switch_port_disconnect_mac(struct ethsw_port_priv *port_priv)
  {
  	struct dpaa2_mac *mac;
  
@@ -84,9 +86,7 @@ index 8e76e59a54db..165614ddc257 100644
 +	if (dpaa2_mac_is_type_phy(mac) && netif_running(port_priv->netdev)) {
 +		dpaa2_mac_stop(mac);
 +
-+		/* The link state is managed by firmware again: start from
-+		 * the state of a netdev that was opened without link.
-+		 */
++		/* dpaa2_mac_stop() turned the carrier off, stop TX queues */
 +		netif_tx_stop_all_queues(port_priv->netdev);
 +		port_priv->link_state = 0;
 +	}
@@ -95,7 +95,7 @@ index 8e76e59a54db..165614ddc257 100644
  	if (!mac)
  		return;
  
-@@ -1750,10 +1774,12 @@ static irqreturn_t dpaa2_switch_irq0_handler_thread(int irq_num, void *arg)
+@@ -1750,10 +1769,12 @@ static irqreturn_t dpaa2_switch_irq0_handler_thread(int irq_num, void *arg)
  		 * so we are not racing with anyone.
  		 */
  		had_mac = !!port_priv->mac;
