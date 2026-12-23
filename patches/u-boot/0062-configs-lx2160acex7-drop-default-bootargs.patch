@@ -1,0 +1,43 @@
+From e1b7e9179343973d5684ccb9ce970794f5f42f4a Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Wed, 23 Dec 2026 16:30:13 +0100
+Subject: [PATCH] configs: lx2160acex7: drop default bootargs
+
+The default bootargs were inherited from the NXP BSP and none of them
+are needed: Boot scripts and extlinux set their own.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ configs/lx2160acex7_tfa_SECURE_BOOT_defconfig | 2 --
+ configs/lx2160acex7_tfa_defconfig             | 2 --
+ 2 files changed, 4 deletions(-)
+
+diff --git a/configs/lx2160acex7_tfa_SECURE_BOOT_defconfig b/configs/lx2160acex7_tfa_SECURE_BOOT_defconfig
+index 141952fb3d3..4debb4a79f1 100644
+--- a/configs/lx2160acex7_tfa_SECURE_BOOT_defconfig
++++ b/configs/lx2160acex7_tfa_SECURE_BOOT_defconfig
+@@ -22,8 +22,6 @@ CONFIG_FIT_VERBOSE=y
+ CONFIG_OF_BOARD_SETUP=y
+ CONFIG_OF_STDOUT_VIA_ALIAS=y
+ CONFIG_DYNAMIC_SYS_CLK_FREQ=y
+-CONFIG_USE_BOOTARGS=y
+-CONFIG_BOOTARGS="console=ttyAMA0,115200 root=/dev/ram0 earlycon=pl011,mmio32,0x21c0000 ramdisk_size=0x2000000 default_hugepagesz=1024m hugepagesz=1024m hugepages=2 pci=pcie_bus_perf"
+ CONFIG_DEFAULT_FDT_FILE="freescale/fsl-lx2160a-clearfog-cx.dtb"
+ CONFIG_MISC_INIT_R=y
+ CONFIG_CMD_GREPENV=y
+diff --git a/configs/lx2160acex7_tfa_defconfig b/configs/lx2160acex7_tfa_defconfig
+index 09905ee7fbb..928c927e13f 100644
+--- a/configs/lx2160acex7_tfa_defconfig
++++ b/configs/lx2160acex7_tfa_defconfig
+@@ -26,8 +26,6 @@ CONFIG_FIT_VERBOSE=y
+ CONFIG_BOOTDELAY=10
+ CONFIG_OF_BOARD_SETUP=y
+ CONFIG_OF_STDOUT_VIA_ALIAS=y
+-CONFIG_USE_BOOTARGS=y
+-CONFIG_BOOTARGS="console=ttyAMA0,115200 root=/dev/ram0 earlycon=pl011,mmio32,0x21c0000 ramdisk_size=0x2000000 default_hugepagesz=1024m hugepagesz=1024m hugepages=2 pci=pcie_bus_perf"
+ CONFIG_DEFAULT_FDT_FILE="freescale/fsl-lx2160a-clearfog-cx.dtb"
+ CONFIG_SYS_PBSIZE=532
+ CONFIG_CMD_TLV_EEPROM=y
+-- 
+2.53.1
+
