@@ -1,0 +1,73 @@
+From 3f4ce7501c619d30c60263a3782bcf03a2a4ea38 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Mon, 21 Dec 2026 12:08:39 +0100
+Subject: [PATCH 66/74] dpaa2-eth: Restore the firmware link state after a
+ runtime MAC disconnect
+
+phylink only manages the carrier, while the TX queues are started and
+stopped along with the link state reported by firmware. Restart the TX
+queues before starting the MAC in the open callback too, as they may
+have been stopped while the link state was not managed by phylink.
+Without this a netdev that was up without a MAC has carrier but does
+not transmit once a MAC is connected.
+
+dpaa2_mac_stop() turned the carrier off, stop TX queues and clear the
+cached link state, so that the next link up reported by firmware is not
+ignored. Then read the link state from firmware, so that the carrier
+does not depend on a later link event.
+
+Fixes: 719479230893 ("dpaa2-eth: add MAC/PHY support through phylink")
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ .../net/ethernet/freescale/dpaa2/dpaa2-eth.c    | 17 +++++++++++++----
+ 1 file changed, 13 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
+index 6efaaf50d911..ce5eb94f0987 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
+@@ -2300,8 +2300,10 @@ static int dpaa2_eth_open(struct net_device *net_dev)
+ 		goto enable_err;
+ 	}
+ 
+-	if (dpaa2_eth_is_type_phy(priv))
++	if (dpaa2_eth_is_type_phy(priv)) {
++		netif_tx_start_all_queues(net_dev);
+ 		dpaa2_mac_start(priv->mac);
++	}
+ 
+ 	mutex_unlock(&priv->mac_lock);
+ 
+@@ -4817,8 +4819,13 @@ static void dpaa2_eth_disconnect_mac(struct dpaa2_eth_priv *priv)
+ 	priv->mac = NULL;
+ 	mutex_unlock(&priv->mac_lock);
+ 
+-	if (dpaa2_mac_is_type_phy(mac) && netif_running(priv->net_dev))
++	if (dpaa2_mac_is_type_phy(mac) && netif_running(priv->net_dev)) {
+ 		dpaa2_mac_stop(mac);
++
++		/* dpaa2_mac_stop() turned the carrier off, stop TX queues */
++		netif_tx_stop_all_queues(priv->net_dev);
++		priv->link_state.up = 0;
++	}
+ 	rtnl_unlock();
+ 
+ 	if (!mac)
+@@ -4866,10 +4873,12 @@ static irqreturn_t dpni_irq0_handler_thread(int irq_num, void *arg)
+ 		 * so we are not racing with anyone.
+ 		 */
+ 		had_mac = !!priv->mac;
+-		if (had_mac)
++		if (had_mac) {
+ 			dpaa2_eth_disconnect_mac(priv);
+-		else
++			dpaa2_eth_link_state_update(priv);
++		} else {
+ 			dpaa2_eth_connect_mac(priv);
++		}
+ 	}
+ 
+ 	return IRQ_HANDLED;
+-- 
+2.53.1
+

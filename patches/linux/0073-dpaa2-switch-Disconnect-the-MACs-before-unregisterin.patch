@@ -1,0 +1,43 @@
+From a4ba20e5a307caa925648fe74a089e70a1d66e85 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Wed, 23 Dec 2026 11:53:17 +0100
+Subject: [PATCH 73/74] dpaa2-switch: Disconnect the MACs before unregistering
+ the netdevs on probe failure
+
+On remove the MACs of all ports are disconnected before the netdevs are
+unregistered, to avoid the warning
+
+  kernfs: can not remove 'phydev', no directory
+
+The probe error path has the same problem when register_netdev()
+fails, as the IRQ handler can connect a MAC to a port that is already
+registered. Tear down the IRQs first, then disconnect the MAC of each
+registered port before unregistering it, in the same order as remove.
+
+Fixes: 84cba72956fd ("dpaa2-switch: integrate the MAC endpoint support")
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+index 36c6720f88ad..4416f4083992 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+@@ -3877,9 +3877,11 @@ static int dpaa2_switch_probe(struct fsl_mc_device *sw_dev)
+ 	return 0;
+ 
+ err_unregister_ports:
+-	for (i--; i >= 0; i--)
+-		unregister_netdev(ethsw->ports[i]->netdev);
+ 	dpaa2_switch_teardown_irqs(sw_dev);
++	for (i--; i >= 0; i--) {
++		dpaa2_switch_port_disconnect_mac(ethsw->ports[i]);
++		unregister_netdev(ethsw->ports[i]->netdev);
++	}
+ err_stop:
+ 	dpsw_disable(ethsw->mc_io, 0, ethsw->dpsw_handle);
+ 	i = ethsw->sw_attr.num_ifs;
+-- 
+2.53.1
+
