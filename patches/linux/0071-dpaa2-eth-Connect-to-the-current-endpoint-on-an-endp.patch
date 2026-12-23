@@ -1,0 +1,62 @@
+From c9177a0e4836c113710b89365da8ef31ebb8f076 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Mon, 21 Dec 2026 12:08:39 +0100
+Subject: [PATCH 71/74] dpaa2-eth: Connect to the current endpoint on an
+ endpoint change
+
+The "endpoint changed" IRQ handler toggles between connecting and
+disconnecting the MAC: with a MAC it disconnects, without one it
+connects. This assumes that the handler runs once per change and sees
+the endpoint as it was after that change.
+
+When two changes follow each other closely, such as disconnecting a
+DPNI peer and connecting a DPMAC, both can be done before the handler
+runs for the first one. dpaa2_eth_connect_mac() then already finds the
+DPMAC and connects to it. The handler for the second change finds a MAC
+and disconnects it: the DPNI is left without a MAC while firmware has it
+connected to the DPMAC.
+
+Disconnect the MAC if there is one, then connect to the current
+endpoint. dpaa2_eth_connect_mac() does nothing when the endpoint is not
+a DPMAC.
+
+Fixes: 719479230893 ("dpaa2-eth: add MAC/PHY support through phylink")
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c | 9 ++++-----
+ 1 file changed, 4 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
+index ce5eb94f0987..0d9a2647d709 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
+@@ -4851,7 +4851,6 @@ static irqreturn_t dpni_irq0_handler_thread(int irq_num, void *arg)
+ 	struct fsl_mc_device *dpni_dev = to_fsl_mc_device(dev);
+ 	struct net_device *net_dev = dev_get_drvdata(dev);
+ 	struct dpaa2_eth_priv *priv = netdev_priv(net_dev);
+-	bool had_mac;
+ 	int err;
+ 
+ 	err = dpni_get_irq_status(dpni_dev->mc_io, 0, dpni_dev->mc_handle,
+@@ -4871,14 +4870,14 @@ static irqreturn_t dpni_irq0_handler_thread(int irq_num, void *arg)
+ 		/* We can avoid locking because the "endpoint changed" IRQ
+ 		 * handler is the only one who changes priv->mac at runtime,
+ 		 * so we are not racing with anyone.
++		 *
++		 * Disconnect the old MAC and connect to the current endpoint.
+ 		 */
+-		had_mac = !!priv->mac;
+-		if (had_mac) {
++		if (priv->mac) {
+ 			dpaa2_eth_disconnect_mac(priv);
+ 			dpaa2_eth_link_state_update(priv);
+-		} else {
+-			dpaa2_eth_connect_mac(priv);
+ 		}
++		dpaa2_eth_connect_mac(priv);
+ 	}
+ 
+ 	return IRQ_HANDLED;
+-- 
+2.53.1
+

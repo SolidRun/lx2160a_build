@@ -384,6 +384,7 @@ jobs:
                 "compression": "xz",
                 "all_devices": false,
                 "run_tests": true,
+                "tests_branch": "pr-josua",
                 "artifact_urls": [
                   "${{ steps.dl_url.outputs.kernel_headers_url }}",
                   "${{ steps.dl_url.outputs.dpdk_url }}"
@@ -410,6 +411,7 @@ jobs:
                 "compression": "xz",
                 "all_devices": false,
                 "run_tests": true,
+                "tests_branch": "pr-josua",
                 "artifact_urls": [
                   "${{ steps.dl_url.outputs.kernel_headers_url }}",
                   "${{ steps.dl_url.outputs.dpdk_url }}"

@@ -1,0 +1,62 @@
+From 68c2db10dc1bced5f890123ea610cd3fe7257afa Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Mon, 21 Dec 2026 12:08:39 +0100
+Subject: [PATCH 72/74] dpaa2-switch: Connect to the current endpoint on an
+ endpoint change
+
+The "endpoint changed" IRQ handler toggles between connecting and
+disconnecting the MAC: with a MAC it disconnects, without one it
+connects. This assumes that the handler runs once per change and sees
+the endpoint as it was after that change.
+
+When two changes follow each other closely, such as disconnecting a
+DPNI peer and connecting a DPMAC, both can be done before the handler
+runs for the first one. dpaa2_switch_port_connect_mac() then already
+finds the DPMAC and connects to it. The handler for the second change
+finds a MAC and disconnects it: the port is left without a MAC while
+firmware has it connected to the DPMAC.
+
+Disconnect the MAC if there is one, then connect to the current
+endpoint. dpaa2_switch_port_connect_mac() does nothing when the endpoint
+is not a DPMAC.
+
+Fixes: 84cba72956fd ("dpaa2-switch: integrate the MAC endpoint support")
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c | 9 ++++-----
+ 1 file changed, 4 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+index 9ce8454b1a53..36c6720f88ad 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+@@ -1685,7 +1685,6 @@ static irqreturn_t dpaa2_switch_irq0_handler_thread(int irq_num, void *arg)
+ 	struct ethsw_core *ethsw = dev_get_drvdata(dev);
+ 	struct ethsw_port_priv *port_priv;
+ 	int err, if_id;
+-	bool had_mac;
+ 	u32 status;
+ 
+ 	err = dpsw_get_irq_status(ethsw->mc_io, 0, ethsw->dpsw_handle,
+@@ -1706,14 +1705,14 @@ static irqreturn_t dpaa2_switch_irq0_handler_thread(int irq_num, void *arg)
+ 		/* We can avoid locking because the "endpoint changed" IRQ
+ 		 * handler is the only one who changes priv->mac at runtime,
+ 		 * so we are not racing with anyone.
++		 *
++		 * Disconnect the old MAC and connect to the current endpoint.
+ 		 */
+-		had_mac = !!port_priv->mac;
+-		if (had_mac) {
++		if (port_priv->mac) {
+ 			dpaa2_switch_port_disconnect_mac(port_priv);
+ 			dpaa2_switch_port_link_state_update(port_priv->netdev);
+-		} else {
+-			dpaa2_switch_port_connect_mac(port_priv);
+ 		}
++		dpaa2_switch_port_connect_mac(port_priv);
+ 	}
+ 
+ 	err = dpsw_clear_irq_status(ethsw->mc_io, 0, ethsw->dpsw_handle,
+-- 
+2.53.1
+

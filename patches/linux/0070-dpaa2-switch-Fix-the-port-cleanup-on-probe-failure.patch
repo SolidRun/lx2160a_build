@@ -1,0 +1,46 @@
+From 75c3132974cd0ddb0745cc2840d1254b2cdc647b Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Wed, 23 Dec 2026 11:53:17 +0100
+Subject: [PATCH 70/74] dpaa2-switch: Fix the port cleanup on probe failure
+
+The error path of dpaa2_switch_probe() removes the ports with a loop
+that counts down from i, expecting it to hold the number of ports that
+were probed. This is only true when dpaa2_switch_probe_port() fails.
+The two later failures reach the loop after i was used by another loop:
+
+- When dpaa2_switch_setup_irqs() fails, the loop adding the NAPI
+  instances leaves i at DPAA2_SWITCH_RX_NUM_FQS, which is 2. Only the
+  first two ports are removed and the others are leaked. On a DPSW with
+  a single port, ethsw->ports[1] is read and written past the end of
+  the array.
+
+- When register_netdev() fails, the loop unregistering the netdevs
+  leaves i at -1. No port is removed, and the net_device and the MAC of
+  every port are leaked.
+
+All ports were probed when the err_stop label is reached. Set i to the
+number of ports there.
+
+Fixes: 0b1b71370458 ("staging: dpaa2-switch: handle Rx path on control interface")
+Reported-by: Sashiko <sashiko-bot@kernel.org>
+Closes: https://lore.kernel.org/r/179750656996.3147.170882132932276188@kernel.org
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+index ce2475730aa2..9ce8454b1a53 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+@@ -3883,6 +3883,7 @@ static int dpaa2_switch_probe(struct fsl_mc_device *sw_dev)
+ 	dpaa2_switch_teardown_irqs(sw_dev);
+ err_stop:
+ 	dpsw_disable(ethsw->mc_io, 0, ethsw->dpsw_handle);
++	i = ethsw->sw_attr.num_ifs;
+ err_free_netdev:
+ 	for (i--; i >= 0; i--)
+ 		dpaa2_switch_remove_port(ethsw, i);
+-- 
+2.53.1
+

@@ -1,0 +1,85 @@
+From 73329777e93aedfcdf8d7f1962b58ca3a0eb6a89 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Mon, 21 Dec 2026 12:08:39 +0100
+Subject: [PATCH 67/74] dpaa2-switch: Restore the firmware link state after a
+ runtime MAC disconnect
+
+phylink only manages the carrier, while the TX queues are started and
+stopped along with the link state reported by firmware. Restart the TX
+queues before starting the MAC, on connect and in the open callback, as
+they may have been stopped while the link state was not managed by
+phylink. Without this a port that was up without a MAC has carrier but
+does not transmit once a MAC is connected.
+
+dpaa2_mac_stop() turned the carrier off, stop TX queues and clear the
+cached link state, so that the next link up reported by firmware is not
+ignored. Then read the link state from firmware, so that the carrier
+does not depend on a later link event.
+
+Fixes: 84cba72956fd ("dpaa2-switch: integrate the MAC endpoint support")
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ .../ethernet/freescale/dpaa2/dpaa2-switch.c   | 21 ++++++++++++++-----
+ 1 file changed, 16 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+index 7b38f8fe520a..f037943597ea 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+@@ -850,8 +850,10 @@ static int dpaa2_switch_port_open(struct net_device *netdev)
+ 
+ 	dpaa2_switch_enable_ctrl_if_napi(ethsw);
+ 
+-	if (dpaa2_switch_port_is_type_phy(port_priv))
++	if (dpaa2_switch_port_is_type_phy(port_priv)) {
++		netif_tx_start_all_queues(netdev);
+ 		dpaa2_mac_start(port_priv->mac);
++	}
+ 
+ 	mutex_unlock(&port_priv->mac_lock);
+ 
+@@ -1628,8 +1630,10 @@ static int dpaa2_switch_port_connect_mac(struct ethsw_port_priv *port_priv)
+ 	port_priv->mac = mac;
+ 	mutex_unlock(&port_priv->mac_lock);
+ 
+-	if (dpaa2_mac_is_type_phy(mac) && netif_running(port_priv->netdev))
++	if (dpaa2_mac_is_type_phy(mac) && netif_running(port_priv->netdev)) {
++		netif_tx_start_all_queues(port_priv->netdev);
+ 		dpaa2_mac_start(mac);
++	}
+ 	rtnl_unlock();
+ 
+ 	return 0;
+@@ -1653,8 +1657,13 @@ static void dpaa2_switch_port_disconnect_mac(struct ethsw_port_priv *port_priv)
+ 	port_priv->mac = NULL;
+ 	mutex_unlock(&port_priv->mac_lock);
+ 
+-	if (dpaa2_mac_is_type_phy(mac) && netif_running(port_priv->netdev))
++	if (dpaa2_mac_is_type_phy(mac) && netif_running(port_priv->netdev)) {
+ 		dpaa2_mac_stop(mac);
++
++		/* dpaa2_mac_stop() turned the carrier off, stop TX queues */
++		netif_tx_stop_all_queues(port_priv->netdev);
++		port_priv->link_state = 0;
++	}
+ 	rtnl_unlock();
+ 
+ 	if (!mac)
+@@ -1698,10 +1707,12 @@ static irqreturn_t dpaa2_switch_irq0_handler_thread(int irq_num, void *arg)
+ 		 * so we are not racing with anyone.
+ 		 */
+ 		had_mac = !!port_priv->mac;
+-		if (had_mac)
++		if (had_mac) {
+ 			dpaa2_switch_port_disconnect_mac(port_priv);
+-		else
++			dpaa2_switch_port_link_state_update(port_priv->netdev);
++		} else {
+ 			dpaa2_switch_port_connect_mac(port_priv);
++		}
+ 	}
+ 
+ 	err = dpsw_clear_irq_status(ethsw->mc_io, 0, ethsw->dpsw_handle,
+-- 
+2.53.1
+

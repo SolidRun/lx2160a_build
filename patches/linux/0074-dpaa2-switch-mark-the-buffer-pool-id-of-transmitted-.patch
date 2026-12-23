@@ -1,0 +1,70 @@
+From 23b4cd49ea43a5e04029fc1c21f94e5e8204b387 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Wed, 23 Dec 2026 00:23:15 +0100
+Subject: [PATCH] dpaa2-switch: mark the buffer pool id of transmitted frames
+ invalid
+
+dpaa2_switch_port_tx() transmits an skb through the control interface.
+The skb comes from the network stack, or is the copy the function makes
+with skb_realloc_headroom() when the headroom is too small. Its data
+is not copied: dpaa2_switch_build_single_fd() points the frame
+descriptor at the head of the skb, which is slab memory, and
+dpaa2_switch_free_fd() frees the skb on Tx confirmation.
+
+The frame descriptor has the buffer pool id 0 and the invalid pool id
+(IVP) bit clear. This tells hardware that the buffer may be released
+to buffer pool 0, which it does for some of the frames.
+
+Pool 0 belongs to whichever object was given that id, usually a DPNI.
+dpaa2-eth then receives frames in memory that is owned by the slab
+allocator, and frees that memory as a page when it drains the pool.
+
+This was seen on the LX2160A Clearfog CX with MC firmware 10.39.0:
+ARP requests sent from a switch port turned up as Rx buffers of the
+DPNI that owns pool 0, and dpaa2_eth_stop() freed part of a slab page.
+
+Set the IVP bit, so that hardware does not release the buffer. The
+DPDK drivers for this hardware do the same for buffers that hardware
+must not free: dpaa2_sec sets the bit in every frame descriptor it
+builds, and the dpaa2 net driver for a buffer that is not from a
+hardware pool or still has other users.
+
+Fixes: 7fd94d86b7f4 ("staging: dpaa2-switch: add .ndo_start_xmit() callback")
+Assisted-by: LLM
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c | 5 +++++
+ include/soc/fsl/dpaa2-fd.h                          | 1 +
+ 2 files changed, 6 insertions(+)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+index 4416f4083992..a0f64c3a23dc 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+@@ -1220,6 +1220,11 @@ static int dpaa2_switch_build_single_fd(struct ethsw_core *ethsw,
+ 	dpaa2_fd_set_len(fd, skb->len);
+ 	dpaa2_fd_set_format(fd, dpaa2_fd_single);
+ 
++	/* The buffer belongs to the skb: hardware must not release it to
++	 * the buffer pool with id 0 when it drops the frame.
++	 */
++	fd->simple.bpid |= cpu_to_le16(FD_BPID_IVP);
++
+ 	return 0;
+ }
+ 
+diff --git a/include/soc/fsl/dpaa2-fd.h b/include/soc/fsl/dpaa2-fd.h
+index bae490cac0aa..f6bdd0300238 100644
+--- a/include/soc/fsl/dpaa2-fd.h
++++ b/include/soc/fsl/dpaa2-fd.h
+@@ -58,6 +58,7 @@ struct dpaa2_fd {
+ #define FD_FORMAT_MASK		0x3
+ #define FD_FORMAT_SHIFT		12
+ #define FD_BPID_MASK		0x3FFF
++#define FD_BPID_IVP		0x4000
+ #define SG_SHORT_LEN_FLAG_MASK	0x1
+ #define SG_SHORT_LEN_FLAG_SHIFT	14
+ #define SG_SHORT_LEN_MASK	0x1FFFF
+-- 
+2.53.1
+
