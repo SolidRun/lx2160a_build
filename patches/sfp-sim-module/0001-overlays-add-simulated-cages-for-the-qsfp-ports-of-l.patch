@@ -1,0 +1,145 @@
+From 1c19d28b9a7494cf8cc4193f867632a6614f1184 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Wed, 23 Dec 2026 16:38:02 +0100
+Subject: [PATCH] overlays: add simulated cages for the qsfp ports of lx2160a
+ clearfog cx
+
+The QSFP lanes of dpmac3 to dpmac6 have no cage in the device-tree, so
+their speed can not be changed at runtime. Add overlays that create a
+simulated cage for each of them.
+---
+ README.md                                |  8 +++++
+ overlays/Kbuild                          |  4 +++
+ overlays/lx2160a-clearfog-cx-dpmac3.dtso |  4 +++
+ overlays/lx2160a-clearfog-cx-dpmac4.dtso |  4 +++
+ overlays/lx2160a-clearfog-cx-dpmac5.dtso |  4 +++
+ overlays/lx2160a-clearfog-cx-dpmac6.dtso |  4 +++
+ overlays/sfp-sim-mac.dtsi                | 38 ++++++++++++++++++++++++
+ 7 files changed, 66 insertions(+)
+ create mode 100644 overlays/lx2160a-clearfog-cx-dpmac3.dtso
+ create mode 100644 overlays/lx2160a-clearfog-cx-dpmac4.dtso
+ create mode 100644 overlays/lx2160a-clearfog-cx-dpmac5.dtso
+ create mode 100644 overlays/lx2160a-clearfog-cx-dpmac6.dtso
+ create mode 100644 overlays/sfp-sim-mac.dtsi
+
+diff --git a/README.md b/README.md
+index 31dd34a..584eebb 100644
+--- a/README.md
++++ b/README.md
+@@ -86,6 +86,14 @@ The `overlays` directory has one overlay for each SFP cage of each board, named
+ Each overlay adds a simulated bus `i2c-sim-<cage>` and simulated signals `sfp-sim-<cage>`, and connects the cage to them.
+ They are compiled together with the modules, and are to be installed to `/lib/firmware/sfp-sim/`.
+ 
++For ports without a cage there are overlays named `<board>-<port>`, which add a simulated cage and connect the port to it:
++
++| board                | port              | cage              |
++|----------------------|-------------------|-------------------|
++| lx2160a-clearfog-cx  | dpmac3 ... dpmac6 | qsfp-0 ... qsfp-3 |
++
++The port reads its cage when it connects, so after applying the overlay rebind its network device, e.g. `dpni.N` to `fsl_dpaa2_eth`.
++
+ ## Simulating a Module
+ 
+ On a running system, apply the overlay for the cage:
+diff --git a/overlays/Kbuild b/overlays/Kbuild
+index 35f6a04..9d44ecb 100644
+--- a/overlays/Kbuild
++++ b/overlays/Kbuild
+@@ -2,6 +2,10 @@ dtb-y += lx2160a-clearfog-cx-sfp-0.dtbo
+ dtb-y += lx2160a-clearfog-cx-sfp-1.dtbo
+ dtb-y += lx2160a-clearfog-cx-sfp-2.dtbo
+ dtb-y += lx2160a-clearfog-cx-sfp-3.dtbo
++dtb-y += lx2160a-clearfog-cx-dpmac3.dtbo
++dtb-y += lx2160a-clearfog-cx-dpmac4.dtbo
++dtb-y += lx2160a-clearfog-cx-dpmac5.dtbo
++dtb-y += lx2160a-clearfog-cx-dpmac6.dtbo
+ dtb-y += lx2160a-honeycomb-sfp-0.dtbo
+ dtb-y += lx2160a-honeycomb-sfp-1.dtbo
+ dtb-y += lx2160a-honeycomb-sfp-2.dtbo
+diff --git a/overlays/lx2160a-clearfog-cx-dpmac3.dtso b/overlays/lx2160a-clearfog-cx-dpmac3.dtso
+new file mode 100644
+index 0000000..b32ba2e
+--- /dev/null
++++ b/overlays/lx2160a-clearfog-cx-dpmac3.dtso
+@@ -0,0 +1,4 @@
++// SPDX-License-Identifier: GPL-2.0
++#define SFP qsfp-0
++#define MAC /soc/fsl-mc@80c000000/dpmacs/ethernet@3
++#include "sfp-sim-mac.dtsi"
+diff --git a/overlays/lx2160a-clearfog-cx-dpmac4.dtso b/overlays/lx2160a-clearfog-cx-dpmac4.dtso
+new file mode 100644
+index 0000000..76db165
+--- /dev/null
++++ b/overlays/lx2160a-clearfog-cx-dpmac4.dtso
+@@ -0,0 +1,4 @@
++// SPDX-License-Identifier: GPL-2.0
++#define SFP qsfp-1
++#define MAC /soc/fsl-mc@80c000000/dpmacs/ethernet@4
++#include "sfp-sim-mac.dtsi"
+diff --git a/overlays/lx2160a-clearfog-cx-dpmac5.dtso b/overlays/lx2160a-clearfog-cx-dpmac5.dtso
+new file mode 100644
+index 0000000..38cd633
+--- /dev/null
++++ b/overlays/lx2160a-clearfog-cx-dpmac5.dtso
+@@ -0,0 +1,4 @@
++// SPDX-License-Identifier: GPL-2.0
++#define SFP qsfp-2
++#define MAC /soc/fsl-mc@80c000000/dpmacs/ethernet@5
++#include "sfp-sim-mac.dtsi"
+diff --git a/overlays/lx2160a-clearfog-cx-dpmac6.dtso b/overlays/lx2160a-clearfog-cx-dpmac6.dtso
+new file mode 100644
+index 0000000..edc2570
+--- /dev/null
++++ b/overlays/lx2160a-clearfog-cx-dpmac6.dtso
+@@ -0,0 +1,4 @@
++// SPDX-License-Identifier: GPL-2.0
++#define SFP qsfp-3
++#define MAC /soc/fsl-mc@80c000000/dpmacs/ethernet@6
++#include "sfp-sim-mac.dtsi"
+diff --git a/overlays/sfp-sim-mac.dtsi b/overlays/sfp-sim-mac.dtsi
+new file mode 100644
+index 0000000..6dffc92
+--- /dev/null
++++ b/overlays/sfp-sim-mac.dtsi
+@@ -0,0 +1,38 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Add a simulated SFP cage at /SFP and connect the ethernet port at MAC to it,
++ * for ports that have no cage of their own.
++ */
++
++#include <dt-bindings/gpio/gpio.h>
++
++/dts-v1/;
++/plugin/;
++
++&{/} {
++	sfp_sim_i2c: i2c-sim-SFP {
++		compatible = "i2c-simulator";
++		#address-cells = <1>;
++		#size-cells = <0>;
++	};
++
++	sfp_sim_gpio: sfp-sim-SFP {
++		compatible = "sfp-simulator";
++		i2c-bus = <&sfp_sim_i2c>;
++		gpio-controller;
++		#gpio-cells = <2>;
++	};
++
++	sfp_sim_cage: SFP {
++		compatible = "sff,sfp";
++		i2c-bus = <&sfp_sim_i2c>;
++		mod-def0-gpios = <&sfp_sim_gpio 0 GPIO_ACTIVE_LOW>;
++		los-gpios = <&sfp_sim_gpio 1 GPIO_ACTIVE_HIGH>;
++		tx-fault-gpios = <&sfp_sim_gpio 2 GPIO_ACTIVE_HIGH>;
++		tx-disable-gpios = <&sfp_sim_gpio 3 GPIO_ACTIVE_HIGH>;
++	};
++};
++
++&{MAC} {
++	sfp = <&sfp_sim_cage>;
++};
+-- 
+2.53.1
+
