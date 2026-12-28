@@ -43,6 +43,8 @@ set -e
 : ${CCACHE_DISABLE:=1}
 : ${SECURE:=false}
 : ${ATF_DEBUG:=false}
+# Baudrate of the serial console
+: ${CONSOLE_BAUDRATE:=115200}
 # Distribution for rootfs
 # - ubuntu
 # - debian
@@ -452,6 +454,7 @@ do_build_uboot() {
 	test -n "${UBOOT_ETHPRIME}" && printf "CONFIG_ETHPRIME=\"%s\"\n" "${UBOOT_ETHPRIME}" >> $FRAGMENT || true
 	printf "CONFIG_LX2160ACEX7_BOOTMEDIA_%s=y\n" "${FLASH_SIZE}" >> $FRAGMENT
 	printf "CONFIG_LX2160ACEX7_XSPI_SWAPPED_CS=%s\n" "${FLASH_SWAPPED}" >> $FRAGMENT || true
+	printf "CONFIG_BAUDRATE=%s\n" "${CONSOLE_BAUDRATE}" >> $FRAGMENT
 	# appended to the version banner, after the build date
 	printf "CONFIG_IDENT_STRING=\" lx2160a_build-%s\"\n" "${REPO_VERSION}" >> $FRAGMENT
 
@@ -600,6 +603,7 @@ do_build_atf() {
 		BL33=${UBOOT_BINARY} \
 		DDR_PHY_BIN_PATH=$DDR_PHY_BIN_PATH \
 		FLASH_TYPE=${FLASH_TYPE} \
+		CONSOLE_BAUDRATE=${CONSOLE_BAUDRATE} \
 		DDR_FIP_OFFSET=${DDR_FIP_OFFSET} DDR_FIP_MAX_SIZE=${DDR_FIP_MAX_SIZE} \
 		FIP_OFFSET=${FIP_OFFSET} FIP_MAX_SIZE=${FIP_MAX_SIZE} \
 		FUSE_FIP_OFFSET=${FUSE_FIP_OFFSET} FUSE_FIP_MAX_SIZE=${FUSE_FIP_MAX_SIZE} \
@@ -1165,7 +1169,7 @@ label primary
     menu label primary kernel
     linux /boot/Image.gz
     fdtdir /boot/
-    APPEND console=\${console} earlycon=pl011,mmio32,0x21c0000 arm-smmu.disable_bypass=0 default_hugepagesz=1024m hugepagesz=1024m hugepages=2 pci=pcie_bus_perf root=PARTUUID=$PARTUUID rw rootwait page_owner=on \${bootargs}
+    APPEND earlycon=pl011,mmio32,0x21c0000 arm-smmu.disable_bypass=0 default_hugepagesz=1024m hugepagesz=1024m hugepages=2 pci=pcie_bus_perf root=PARTUUID=$PARTUUID rw rootwait page_owner=on \${bootargs}
 EOF
 }
 

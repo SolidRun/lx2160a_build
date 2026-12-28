@@ -1,0 +1,150 @@
+From 2fbb91eaf58a71cf5385d1da2ee371dbd31a2687 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Mon, 28 Dec 2026 17:23:54 +0100
+Subject: [PATCH] board: lx2160acex7: fix up kernel fdt stdout-path with
+ console baudrate
+
+Set /chosen/stdout-path of the device tree passed to the OS to the
+serial alias of the U-Boot console, with the baudrate U-Boot runs at.
+The kernel then uses the right console without a console argument,
+including when booted by an EFI application.
+
+Apply the same to the control device tree before relocation, for
+consistency. A baudrate changed later is reflected in the device tree
+passed to the OS only. The standalone module device trees had no
+stdout-path, add it together with the serial alias, same as on the
+carrier boards.
+
+Generate the default of the console environment variable from
+CONFIG_BAUDRATE, instead of a fixed 115200.
+
+Extend the baudrate table to the standard rates from 300 to 3000000
+that an FTDI FT230X can generate too, for the baudrate variable to
+accept them. The PL011 divisor covers all of them with the platform
+clock at 600, 650 or 700 MHz.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ arch/arm/dts/fsl-lx2160a-cex7.dts    | 10 ++++++++++
+ arch/arm/dts/fsl-lx2162a-sr-som.dts  |  8 ++++++++
+ board/solidrun/lx2160acex7/lx2160a.c | 24 ++++++++++++++++++++++++
+ include/configs/lx2160acex7.h        |  7 ++++++-
+ 4 files changed, 48 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/dts/fsl-lx2160a-cex7.dts b/arch/arm/dts/fsl-lx2160a-cex7.dts
+index 3816034e279..9aae5e46f93 100644
+--- a/arch/arm/dts/fsl-lx2160a-cex7.dts
++++ b/arch/arm/dts/fsl-lx2160a-cex7.dts
+@@ -7,6 +7,16 @@
+ 
+ #include "fsl-lx2160a-cex7.dtsi"
+ 
++/ {
++	aliases {
++		serial0 = &uart0;
++	};
++
++	chosen {
++		stdout-path = "serial0:115200n8";
++	};
++};
++
+ /* for SD-Card Boot */
+ &esdhc0 {
+ 	sd-uhs-sdr104;
+diff --git a/arch/arm/dts/fsl-lx2162a-sr-som.dts b/arch/arm/dts/fsl-lx2162a-sr-som.dts
+index 21844e9418c..87ee73d7ffb 100644
+--- a/arch/arm/dts/fsl-lx2162a-sr-som.dts
++++ b/arch/arm/dts/fsl-lx2162a-sr-som.dts
+@@ -13,6 +13,14 @@
+ / {
+ 	model = "SolidRun LX2162A System on Module";
+ 	compatible = "solidrun,lx2162a-som", "fsl,lx2160a";
++
++	aliases {
++		serial0 = &uart0;
++	};
++
++	chosen {
++		stdout-path = "serial0:115200n8";
++	};
+ };
+ 
+ /* for SD-Card Boot */
+diff --git a/board/solidrun/lx2160acex7/lx2160a.c b/board/solidrun/lx2160acex7/lx2160a.c
+index ed8446c3d1a..39516d43b95 100644
+--- a/board/solidrun/lx2160acex7/lx2160a.c
++++ b/board/solidrun/lx2160acex7/lx2160a.c
+@@ -42,6 +42,28 @@ int board_early_init_f(void)
+ 	return 0;
+ }
+ 
++/* point stdout-path at the console of u-boot, with the baudrate in use */
++static void __maybe_unused fdt_fixup_stdout_path(void *blob)
++{
++	char path[32];
++	int node, err;
++
++	if (!gd->cur_serial_dev)
++		return;
++
++	node = fdt_find_or_add_subnode(blob, 0, "chosen");
++	if (node < 0)
++		return;
++
++	/* the sequence number is the serial alias in the control fdt */
++	snprintf(path, sizeof(path), "serial%d:%un8",
++		 dev_seq(gd->cur_serial_dev), gd->baudrate);
++	err = fdt_setprop_string(blob, node, "stdout-path", path);
++	if (err)
++		printf("%s: could not set stdout-path: %s\n", __func__,
++		       fdt_strerror(err));
++}
++
+ #ifdef CONFIG_OF_BOARD_FIXUP
+ void board_fix_fdt_serdes_ports(void *fdt);
+ 
+@@ -119,6 +141,7 @@ int board_fix_fdt(void *fdt)
+ 	/* fix fdt */
+ 	board_fix_fdt_serdes_ports(fdt);
+ 	board_fix_fdt_pci_silicon(fdt);
++	fdt_fixup_stdout_path(fdt);
+ 
+ 	return 0;
+ }
+@@ -340,6 +363,7 @@ int ft_board_setup(void *blob, struct bd_info *bd)
+ #endif
+ 	board_setup_fdt_serdes_ports(blob);
+ 	fdt_fixup_icid(blob);
++	fdt_fixup_stdout_path(blob);
+ 
+ #ifdef CONFIG_LX2160ACEX7_XSPI_SWAPPED_CS
+ 	board_setup_fdt_swap_xspi_cs(blob);
+diff --git a/include/configs/lx2160acex7.h b/include/configs/lx2160acex7.h
+index 00ddd77fc95..1a44bdf2c3c 100644
+--- a/include/configs/lx2160acex7.h
++++ b/include/configs/lx2160acex7.h
+@@ -12,6 +12,11 @@
+ #include <asm/arch/soc.h>
+ #include <linux/stringify.h>
+ 
++#define CFG_SYS_BAUDRATE_TABLE	{ 300, 600, 1200, 1800, 2400, 4800, 9600, \
++				  19200, 38400, 57600, 115200, 230400, \
++				  460800, 500000, 576000, 921600, 1000000, \
++				  1152000, 1500000, 2000000, 3000000 }
++
+ #define CFG_SYS_FLASH_BASE		0x20000000
+ 
+ /* DDR */
+@@ -286,7 +291,7 @@
+ 	"kernelhdr_addr_sd=0x3000\0"            \
+ 	"kernel_size_sd=0x14000\0"              \
+ 	"kernelhdr_size_sd=0x20\0"              \
+-	"console=ttyAMA0,115200n8\0"		\
++	"console=ttyAMA0," __stringify(CONFIG_BAUDRATE) "n8\0"	\
+ 	BOOTENV					\
+ 	"mcmemsize=0x70000000\0"		\
+ 	XSPI_MC_INIT_CMD				\
+-- 
+2.53.1
+

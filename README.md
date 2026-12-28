@@ -162,6 +162,8 @@ For example:
 - `ATF_DEBUG`: enable debug build of atf
   - `false` (default)
   - `true`
+- `CONSOLE_BAUDRATE`: baudrate of the serial console
+  - `115200` (default)
 - `DISTRO`: Distribution for rootfs
   - `debian`
   - `ubuntu` (default)
