@@ -622,6 +622,9 @@ do_build_mcutils() {
 }
 
 do_build_kernel() {
+	# passed to every make invocation of the kernel, including external modules
+	local KERNEL_MAKEARGS="LD=ld.lld"
+
 	cd $ROOTDIR/build/linux
 	# The output of merge_config.sh is long, and the same on each run unless
 	# its inputs changed. Keep it in a file, to print it only when it differs
@@ -629,7 +632,7 @@ do_build_kernel() {
 	MERGE_LOG=$ROOTDIR/images/tmp/linux_merge_config.log
 	MERGE_STATUS=0
 	mkdir -p $ROOTDIR/images/tmp
-	./scripts/kconfig/merge_config.sh arch/arm64/configs/defconfig $ROOTDIR/configs/linux/lx2k_additions.config > $MERGE_LOG.new 2>&1 || MERGE_STATUS=$?
+	MAKEFLAGS="$KERNEL_MAKEARGS" ./scripts/kconfig/merge_config.sh arch/arm64/configs/defconfig $ROOTDIR/configs/linux/lx2k_additions.config > $MERGE_LOG.new 2>&1 || MERGE_STATUS=$?
 	# names of temporary files differ on each run
 	sed -i -E 's;\.tmp\.config\.[[:alnum:]]+;.tmp.config;g' $MERGE_LOG.new
 	if [ $MERGE_STATUS -ne 0 ] || ! cmp -s $MERGE_LOG.new $MERGE_LOG; then
@@ -645,10 +648,10 @@ do_build_kernel() {
 		echo "merge_config.sh failed with status $MERGE_STATUS"
 		exit $MERGE_STATUS
 	fi
-	make olddefconfig
-	#make menuconfig
-	make -j${PARALLEL} all #Image dtbs
-	KRELEASE=`make kernelrelease`
+	make $KERNEL_MAKEARGS olddefconfig
+	#make $KERNEL_MAKEARGS menuconfig
+	make -j${PARALLEL} $KERNEL_MAKEARGS all #Image dtbs
+	KRELEASE=`make $KERNEL_MAKEARGS kernelrelease`
 
 	cat > kernel2160cex7.its << EOF
 /dts-v1/;
@@ -710,7 +713,7 @@ EOF
 	\rm -rf $ROOTDIR/images/tmp/linux
 	mkdir -p $ROOTDIR/images/tmp/linux
 	mkdir -p $ROOTDIR/images/tmp/linux/boot/freescale
-	make -s -j${PARALLEL} INSTALL_MOD_PATH=$ROOTDIR/images/tmp/linux/ INSTALL_MOD_STRIP=1 modules_install
+	make -s -j${PARALLEL} $KERNEL_MAKEARGS INSTALL_MOD_PATH=$ROOTDIR/images/tmp/linux/ INSTALL_MOD_STRIP=1 modules_install
 	cp $ROOTDIR/build/linux/arch/arm64/boot/Image $ROOTDIR/images/tmp/linux/boot
 	cp $ROOTDIR/build/linux/arch/arm64/boot/Image.gz $ROOTDIR/images/tmp/linux/boot
 	cp $ROOTDIR/build/linux/arch/arm64/boot/dts/freescale/fsl-lx216*.dtb $ROOTDIR/images/tmp/linux/boot/freescale/
@@ -720,7 +723,7 @@ EOF
 	if [[ -d ${ROOTDIR}/build/mdio-proxy-module ]]; then
 		cd "${ROOTDIR}/build/mdio-proxy-module"
 
-		make -C "${ROOTDIR}/build/linux" CROSS_COMPILE="$CROSS_COMPILE" ARCH=arm64 M="$PWD" modules
+		make -C "${ROOTDIR}/build/linux" CROSS_COMPILE="$CROSS_COMPILE" ARCH=arm64 $KERNEL_MAKEARGS M="$PWD" modules
 		install -v -m644 -D mdio-proxy.ko "${ROOTDIR}/images/tmp/linux/lib/modules/${KRELEASE}/kernel/extra/mdio-proxy.ko"
 	fi
 
@@ -728,7 +731,7 @@ EOF
 	if [[ -d ${ROOTDIR}/build/phy-ti-ds250dfx10-module ]]; then
 		cd "${ROOTDIR}/build/phy-ti-ds250dfx10-module"
 
-		make -C "${ROOTDIR}/build/linux" CROSS_COMPILE="$CROSS_COMPILE" ARCH=arm64 M="$PWD" modules
+		make -C "${ROOTDIR}/build/linux" CROSS_COMPILE="$CROSS_COMPILE" ARCH=arm64 $KERNEL_MAKEARGS M="$PWD" modules
 		install -v -m644 -D phy-ti-ds250dfx10.ko "${ROOTDIR}/images/tmp/linux/lib/modules/${KRELEASE}/kernel/extra/phy-ti-ds250dfx10.ko"
 	fi
 
@@ -736,7 +739,7 @@ EOF
 	if [[ -d ${ROOTDIR}/build/sfp-sim-module ]]; then
 		cd "${ROOTDIR}/build/sfp-sim-module"
 
-		make -C "${ROOTDIR}/build/linux" CROSS_COMPILE="$CROSS_COMPILE" ARCH=arm64 M="$PWD" modules
+		make -C "${ROOTDIR}/build/linux" CROSS_COMPILE="$CROSS_COMPILE" ARCH=arm64 $KERNEL_MAKEARGS M="$PWD" modules
 		install -v -m644 -D -t "${ROOTDIR}/images/tmp/linux/lib/modules/${KRELEASE}/kernel/extra" i2c-sim.ko sfp-sim.ko sfp-sim-overlay.ko
 		install -v -m644 -D -t "${ROOTDIR}/images/tmp/linux/lib/firmware/sfp-sim" overlays/*.dtbo
 	fi
