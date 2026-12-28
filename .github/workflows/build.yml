@@ -303,7 +303,7 @@ jobs:
       - info
       - build
     runs-on: self-hosted
-    timeout-minutes: 90
+    timeout-minutes: 180
 
     steps:
       - name: Generate Temporary Image Download URLs
