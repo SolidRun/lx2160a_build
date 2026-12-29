@@ -3,8 +3,8 @@ ATTR{[soc/soc0]machine}!="SolidRun LX2162A Clearfog", GOTO="lx2162a_clearfog_end
 # SFP Connector LED Configuration:
 # Linux sets netdev trigger automatically from device-tree, but not the actual netdev source device (netdev name) and function.
 # Configure leds for showing link-status and match netdev names based on dpmac node.
-SUBSYSTEM=="net", ACTION=="add|move", ENV{OF_FULLNAME}=="/soc/fsl-mc@80c000000/dpmacs/ethernet@3", ATTR{[leds/led-sfp-at]device_name}="$name", ATTR{[leds/led-sfp-at]link}="1"
-SUBSYSTEM=="net", ACTION=="add|move", ENV{OF_FULLNAME}=="/soc/fsl-mc@80c000000/dpmacs/ethernet@4", ATTR{[leds/led-sfp-ab]device_name}="$name", ATTR{[leds/led-sfp-ab]link}="1"
-SUBSYSTEM=="net", ACTION=="add|move", ENV{OF_FULLNAME}=="/soc/fsl-mc@80c000000/dpmacs/ethernet@5", ATTR{[leds/led-sfp-bt]device_name}="$name", ATTR{[leds/led-sfp-bt]link}="1"
-SUBSYSTEM=="net", ACTION=="add|move", ENV{OF_FULLNAME}=="/soc/fsl-mc@80c000000/dpmacs/ethernet@6", ATTR{[leds/led-sfp-bb]device_name}="$name", ATTR{[leds/led-sfp-bb]link}="1"
+SUBSYSTEM=="net", ACTION=="add|move", ENV{OF_FULLNAME}=="/soc/fsl-mc@80c000000/dpmacs/ethernet@3", ATTR{[leds/green:lan-1]device_name}="$name", ATTR{[leds/green:lan-1]link}="1"
+SUBSYSTEM=="net", ACTION=="add|move", ENV{OF_FULLNAME}=="/soc/fsl-mc@80c000000/dpmacs/ethernet@4", ATTR{[leds/green:lan-2]device_name}="$name", ATTR{[leds/green:lan-2]link}="1"
+SUBSYSTEM=="net", ACTION=="add|move", ENV{OF_FULLNAME}=="/soc/fsl-mc@80c000000/dpmacs/ethernet@5", ATTR{[leds/green:lan-3]device_name}="$name", ATTR{[leds/green:lan-3]link}="1"
+SUBSYSTEM=="net", ACTION=="add|move", ENV{OF_FULLNAME}=="/soc/fsl-mc@80c000000/dpmacs/ethernet@6", ATTR{[leds/green:lan-4]device_name}="$name", ATTR{[leds/green:lan-4]link}="1"
 LABEL="lx2162a_clearfog_end"
