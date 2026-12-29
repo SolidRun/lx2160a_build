@@ -1,0 +1,172 @@
+From ad1e5927b02997d57ad57a1413e2d2433b8bf75a Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Tue, 29 Dec 2026 17:41:03 +0100
+Subject: [PATCH] phy: lynx: get the PHYs of a lane when the lane is
+ initialized
+
+Since commit 9b98db3e56de ("phy: lynx: get the PHYs listed in the lane
+nodes") the PHYs listed in a lane node are looked up when the SerDes
+probes. While one of them is not available the probe is deferred, until
+driver_deferred_probe_check_state() reports that the deferred probe
+timeout has expired. From then on the lane is used without that PHY, for
+as long as the SerDes stays bound.
+
+This makes the result depend on when the driver of the PHY is loaded.
+With the SerDes driver built in and the driver of a retimer built as a
+module, the module has to be loaded before the timeout expires, which is
+10 seconds after the last driver was registered by default. If user
+space takes longer, the lanes are brought up without the retimer and
+loading the module later does not change that.
+
+This was observed on the SolidRun LX2162A Clearfog with an out-of-tree
+driver for its TI DS250DF410 retimer. On a slow boot the module was
+loaded after the timeout, and both ports behind the retimer stayed
+without link:
+
+[   13.826758] lynx-28g 1ea0000.phy: deferred probe timeout, ignoring dependency
+[   13.826777] lynx-28g 1ea0000.phy: /soc/phy@1ea0000/phy@4: ignoring phys[0]: -ETIMEDOUT
+[   22.493442] ds250dfx10 1-0018: device id 0x10 version 0x31
+
+A lane can switch protocol between 10G and 25G at runtime and the
+retimer has to follow, so a lane without its retimer does not work as
+described.
+
+Look the PHYs up on the first phy_init() of the lane instead, and return
+-EPROBE_DEFER from there while a provider is missing. The SerDes and the
+lanes without downstream PHYs then probe independent of them, and the
+consumer of an affected lane can retry until the PHY is there.
+
+Any other error while looking up the PHYs now fails the initialization
+of the lane, instead of being skipped with a warning. The SerDes and its
+other lanes are not affected.
+
+The of_xlate callback cannot do the lookup: the PHY core calls it with
+phy_provider_mutex held, and looking up another PHY takes that mutex.
+
+The analysis and this change were made with the help of an AI coding
+assistant.
+
+As a consequence the SerDes is bound before the retimer, and the driver
+core logs for each lane with a retimer, when the device of the retimer
+is created and again when its driver binds:
+
+[    1.566613] lynx-28g 1ea0000.phy: Failed to create device link (0x180) with supplier 1-0018 for /soc/phy@1ea0000/phy@5
+
+The lanes are not devices, so fw_devlink makes its link from the SerDes
+device on their behalf, and that kind of link is refused for a consumer
+that is already bound. Before, the message appeared only after the
+timeout. It does not affect the lookup of the PHYs.
+
+Tested on the LX2162A Clearfog with the retimer module loaded before and
+after the first phy_init() of its lanes. In the second case both ports
+are deferred until the module is loaded, and get link afterwards.
+
+Sent as RFC. An alternative is to keep the lookup in the probe of the
+SerDes and only drop the call to driver_deferred_probe_check_state(), so
+that a missing PHY always defers the probe. That is the smaller change,
+but it keeps the whole SerDes from probing, all lanes including those
+without downstream PHYs, for as long as the driver of a single retimer
+is missing. Which of the two is preferred?
+
+Fixes: 9b98db3e56de ("phy: lynx: get the PHYs listed in the lane nodes")
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/phy/freescale/phy-fsl-lynx-core.c | 48 ++++++++++-------------
+ 1 file changed, 20 insertions(+), 28 deletions(-)
+
+diff --git a/drivers/phy/freescale/phy-fsl-lynx-core.c b/drivers/phy/freescale/phy-fsl-lynx-core.c
+index 586cfbd81677..95082e915888 100644
+--- a/drivers/phy/freescale/phy-fsl-lynx-core.c
++++ b/drivers/phy/freescale/phy-fsl-lynx-core.c
+@@ -323,35 +323,27 @@ static struct phy *lynx_xlate(struct device *dev,
+ 
+ /* Get the PHYs on the signal path between the lane and the connector, such as
+  * the channels of a retimer, from the "phys" property of the lane node.
+- *
+- * The lane can be used without them, so if a retimer is not available or not
+- * described correctly, for example because its driver is not enabled, skip it
+- * with a warning instead of keeping the whole SerDes from probing.
+  */
+-static int lynx_lane_get_retimers(struct lynx_priv *priv,
+-				  struct lynx_lane *lane,
+-				  struct device_node *dn)
++static int lynx_lane_get_retimers(struct lynx_lane *lane)
+ {
+-	struct device *dev = priv->dev;
++	struct device_node *dn = lane->phy->dev.of_node;
++	struct device *dev = lane->priv->dev;
+ 	struct phy *retimer;
+ 	int num, i, err;
+ 
+-	lane->num_retimers = 0;
+-
+-	if (!dn || !of_property_present(dn, "phys"))
++	if (lane->num_retimers || !of_property_present(dn, "phys"))
+ 		return 0;
+ 
+ 	num = of_count_phandle_with_args(dn, "phys", "#phy-cells");
+ 	if (num <= 0) {
+-		dev_warn(dev, "%pOF: invalid \"phys\", skipping\n", dn);
+-		return 0;
++		dev_err(dev, "%pOF: invalid \"phys\"\n", dn);
++		return num ?: -EINVAL;
+ 	}
+ 
+ 	if (num > LYNX_MAX_RETIMERS) {
+-		dev_warn(dev,
+-			 "%pOF: ignoring %d \"phys\" over the maximum of %d\n",
+-			 dn, num - LYNX_MAX_RETIMERS, LYNX_MAX_RETIMERS);
+-		num = LYNX_MAX_RETIMERS;
++		dev_err(dev, "%pOF: %d \"phys\" over the maximum of %d\n",
++			dn, num - LYNX_MAX_RETIMERS, LYNX_MAX_RETIMERS);
++		return -EINVAL;
+ 	}
+ 
+ 	for (i = 0; i < num; i++) {
+@@ -362,13 +354,14 @@ static int lynx_lane_get_retimers(struct lynx_priv *priv,
+ 		}
+ 
+ 		err = PTR_ERR(retimer);
+-		if (err == -EPROBE_DEFER)
+-			err = driver_deferred_probe_check_state(dev);
+-		if (err == -EPROBE_DEFER)
+-			return err;
++		if (err != -EPROBE_DEFER)
++			dev_err(dev, "%pOF: failed to get phys[%d]: %pe\n",
++				dn, i, retimer);
++
++		while (lane->num_retimers)
++			devm_phy_put(dev, lane->retimer[--lane->num_retimers]);
+ 
+-		dev_warn(dev, "%pOF: ignoring phys[%d]: %pe\n", dn, i,
+-			 ERR_PTR(err));
++		return err;
+ 	}
+ 
+ 	return 0;
+@@ -386,6 +379,10 @@ static int lynx_init(struct phy *phy)
+ 	struct phy *retimer;
+ 	int i, err, ret;
+ 
++	err = lynx_lane_get_retimers(lane);
++	if (err)
++		return err;
++
+ 	for (i = 0; i < lane->num_retimers; i++) {
+ 		retimer = lane->retimer[i];
+ 		err = phy_init(retimer);
+@@ -571,11 +568,6 @@ static int lynx_probe_lane(struct lynx_priv *priv, int id,
+ {
+ 	struct lynx_lane *lane = &priv->lane[id];
+ 	struct phy *phy;
+-	int err;
+-
+-	err = lynx_lane_get_retimers(priv, lane, dn);
+-	if (err)
+-		return err;
+ 
+ 	phy = devm_phy_create(priv->dev, dn, &priv->phy_ops);
+ 	if (IS_ERR(phy))
+-- 
+2.53.1
+
