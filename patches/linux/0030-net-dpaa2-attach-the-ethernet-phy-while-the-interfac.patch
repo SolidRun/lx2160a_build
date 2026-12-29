@@ -1,0 +1,220 @@
+From abc78ab0fd3062a0ae2051ec87ea6e6f40285d59 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Tue, 29 Dec 2026 19:32:49 +0100
+Subject: [PATCH] net: dpaa2: attach the ethernet phy while the interface is up
+
+The ethernet PHY should be powered down while the netdev is down.
+
+dpaa2 attaches the PHY when the MAC is connected, at probe.
+phy_attach_direct() resumes the PHY, and phylib suspends it again only on
+phy_stop(). The PHY therefore stays powered from probe until the
+interface has been opened and stopped once.
+
+marvell10g powers the 88X3580 down in probe. On the SolidRun LX2162A
+Clearfog the attach powers it up again.
+
+Attach the PHY in dpaa2_mac_start() and detach it in dpaa2_mac_stop().
+Most phylink MAC drivers do this in ndo_open and ndo_stop. phylink, the
+PCS and the SerDes lane are still set up in dpaa2_mac_connect().
+
+dpaa2_mac_start() now returns an error. ndo_open fails with it. On an
+endpoint change while the interface is up, the MAC is disconnected again.
+
+A missing PHY now fails ndo_open instead of the probe.
+
+Until the first ndo_open ethtool reports all link modes the MAC supports
+for the interface mode, e.g. 1000baseX and 1000baseKX on an SGMII port
+with a copper PHY. After that it reports the modes of the PHY, also while
+the interface is down.
+
+Tested on the SolidRun LX2162A Clearfog and LX2160A Clearfog CX.
+
+The analysis and this change were made with the help of an AI coding
+assistant.
+
+Sent as RFC: is this the right approach? The alternative is to suspend
+the PHY at the end of phy_attach_direct() and let phy_start() resume it.
+That also covers other drivers which attach at probe, such as DSA, but
+changes behaviour for all MAC drivers.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ .../net/ethernet/freescale/dpaa2/dpaa2-eth.c  | 17 +++++++++--
+ .../net/ethernet/freescale/dpaa2/dpaa2-mac.c  | 29 +++++++++----------
+ .../net/ethernet/freescale/dpaa2/dpaa2-mac.h  |  2 +-
+ .../ethernet/freescale/dpaa2/dpaa2-switch.c   | 20 +++++++++++--
+ 4 files changed, 48 insertions(+), 20 deletions(-)
+
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
+index fea5c81fda24..ff5a4137e662 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
+@@ -2210,8 +2210,13 @@ static int dpaa2_eth_open(struct net_device *net_dev)
+ 	}
+ 
+ 	if (dpaa2_eth_is_type_phy(priv)) {
++		err = dpaa2_mac_start(priv->mac);
++		if (err) {
++			mutex_unlock(&priv->mac_lock);
++			dpni_disable(priv->mc_io, 0, priv->mc_token);
++			goto enable_err;
++		}
+ 		netif_tx_start_all_queues(net_dev);
+-		dpaa2_mac_start(priv->mac);
+ 	}
+ 
+ 	mutex_unlock(&priv->mac_lock);
+@@ -4706,13 +4711,21 @@ static int dpaa2_eth_connect_mac(struct dpaa2_eth_priv *priv)
+ 	mutex_unlock(&priv->mac_lock);
+ 
+ 	if (dpaa2_mac_is_type_phy(mac) && netif_running(priv->net_dev)) {
++		err = dpaa2_mac_start(mac);
++		if (err)
++			goto err_clear_mac;
+ 		netif_tx_start_all_queues(priv->net_dev);
+-		dpaa2_mac_start(mac);
+ 	}
+ 	rtnl_unlock();
+ 
+ 	return 0;
+ 
++err_clear_mac:
++	mutex_lock(&priv->mac_lock);
++	priv->mac = NULL;
++	mutex_unlock(&priv->mac_lock);
++	rtnl_unlock();
++	dpaa2_mac_disconnect(mac);
+ err_close_mac:
+ 	dpaa2_mac_close(mac);
+ err_free_mac:
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac.c
+index c04f1fe53b2b..5cdaa8b01100 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac.c
+@@ -535,14 +535,25 @@ static void dpaa2_mac_set_supported_interfaces(struct dpaa2_mac *mac)
+ 	}
+ }
+ 
+-void dpaa2_mac_start(struct dpaa2_mac *mac)
++int dpaa2_mac_start(struct dpaa2_mac *mac)
+ {
++	int err;
++
+ 	ASSERT_RTNL();
+ 
++	err = phylink_fwnode_phy_connect(mac->phylink, mac->fw_node, 0);
++	if (err) {
++		netdev_err(mac->net_dev, "phylink_fwnode_phy_connect() = %d\n",
++			   err);
++		return err;
++	}
++
+ 	if (mac->serdes_phy)
+ 		phy_power_on(mac->serdes_phy);
+ 
+ 	phylink_start(mac->phylink);
++
++	return 0;
+ }
+ EXPORT_SYMBOL_GPL(dpaa2_mac_start);
+ 
+@@ -554,6 +565,8 @@ void dpaa2_mac_stop(struct dpaa2_mac *mac)
+ 
+ 	if (mac->serdes_phy)
+ 		phy_power_off(mac->serdes_phy);
++
++	phylink_disconnect_phy(mac->phylink);
+ }
+ EXPORT_SYMBOL_GPL(dpaa2_mac_stop);
+ 
+@@ -636,18 +649,8 @@ int dpaa2_mac_connect(struct dpaa2_mac *mac)
+ 	}
+ 	mac->phylink = phylink;
+ 
+-	rtnl_lock();
+-	err = phylink_fwnode_phy_connect(mac->phylink, dpmac_node, 0);
+-	rtnl_unlock();
+-	if (err) {
+-		netdev_err(net_dev, "phylink_fwnode_phy_connect() = %d\n", err);
+-		goto err_phylink_destroy;
+-	}
+-
+ 	return 0;
+ 
+-err_phylink_destroy:
+-	phylink_destroy(mac->phylink);
+ err_pcs_destroy:
+ 	dpaa2_pcs_destroy(mac);
+ err_exit_serdes_phy:
+@@ -661,10 +664,6 @@ EXPORT_SYMBOL_GPL(dpaa2_mac_connect);
+ 
+ void dpaa2_mac_disconnect(struct dpaa2_mac *mac)
+ {
+-	rtnl_lock();
+-	phylink_disconnect_phy(mac->phylink);
+-	rtnl_unlock();
+-
+ 	phylink_destroy(mac->phylink);
+ 	dpaa2_pcs_destroy(mac);
+ 	phy_exit(mac->serdes_phy);
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac.h b/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac.h
+index 98c725f609e9..073f8e88d890 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac.h
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-mac.h
+@@ -78,7 +78,7 @@ void dpaa2_mac_get_ctrl_stats(struct dpaa2_mac *mac,
+ void dpaa2_mac_get_eth_mac_stats(struct dpaa2_mac *mac,
+ 				 struct ethtool_eth_mac_stats *s);
+ 
+-void dpaa2_mac_start(struct dpaa2_mac *mac);
++int dpaa2_mac_start(struct dpaa2_mac *mac);
+ 
+ void dpaa2_mac_stop(struct dpaa2_mac *mac);
+ 
+diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+index aa0cf43da29a..563aa8b494b4 100644
+--- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
++++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
+@@ -883,8 +883,16 @@ static int dpaa2_switch_port_open(struct net_device *netdev)
+ 	dpaa2_switch_enable_ctrl_if_napi(ethsw);
+ 
+ 	if (dpaa2_switch_port_is_type_phy(port_priv)) {
++		err = dpaa2_mac_start(port_priv->mac);
++		if (err) {
++			mutex_unlock(&port_priv->mac_lock);
++			dpsw_if_disable(port_priv->ethsw_data->mc_io, 0,
++					port_priv->ethsw_data->dpsw_handle,
++					port_priv->idx);
++			dpaa2_switch_disable_ctrl_if_napi(ethsw);
++			return err;
++		}
+ 		netif_tx_start_all_queues(netdev);
+-		dpaa2_mac_start(port_priv->mac);
+ 	}
+ 
+ 	mutex_unlock(&port_priv->mac_lock);
+@@ -1696,13 +1704,21 @@ static int dpaa2_switch_port_connect_mac(struct ethsw_port_priv *port_priv)
+ 	mutex_unlock(&port_priv->mac_lock);
+ 
+ 	if (dpaa2_mac_is_type_phy(mac) && netif_running(port_priv->netdev)) {
++		err = dpaa2_mac_start(mac);
++		if (err)
++			goto err_clear_mac;
+ 		netif_tx_start_all_queues(port_priv->netdev);
+-		dpaa2_mac_start(mac);
+ 	}
+ 	rtnl_unlock();
+ 
+ 	return 0;
+ 
++err_clear_mac:
++	mutex_lock(&port_priv->mac_lock);
++	port_priv->mac = NULL;
++	mutex_unlock(&port_priv->mac_lock);
++	rtnl_unlock();
++	dpaa2_mac_disconnect(mac);
+ err_close_mac:
+ 	dpaa2_mac_close(mac);
+ err_free_mac:
+-- 
+2.53.1
+

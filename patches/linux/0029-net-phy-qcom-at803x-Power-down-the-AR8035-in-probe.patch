@@ -1,0 +1,45 @@
+From 3917f00a7a92592ab7083021f7349e25b7aa0c00 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Tue, 29 Dec 2026 20:31:14 +0100
+Subject: [PATCH] net: phy: qcom: at803x: Power down the AR8035 in probe
+
+MAC drivers commonly attach the PHY in ndo_open and detach it in
+ndo_stop. On attach phylib resumes the PHY, and on phy_stop() and detach
+it suspends the PHY. Until the first attach a PHY is expected to be
+suspended.
+
+Probe leaves the AR8035 at its reset default of powered up.
+
+Suspend the PHY at the end of probe.
+
+Tested on the SolidRun LX2160A Clearfog CX.
+
+The analysis and this change were made with the help of an AI coding
+assistant.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/phy/qcom/at803x.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/phy/qcom/at803x.c b/drivers/net/phy/qcom/at803x.c
+index 5cc6d7b3b9e0..217c42669f1f 100644
+--- a/drivers/net/phy/qcom/at803x.c
++++ b/drivers/net/phy/qcom/at803x.c
+@@ -993,7 +993,12 @@ static int at8035_probe(struct phy_device *phydev)
+ 	if (ret)
+ 		return ret;
+ 
+-	return at8035_parse_dt(phydev);
++	ret = at8035_parse_dt(phydev);
++	if (ret)
++		return ret;
++
++	/* Power down the PHY until it is attached */
++	return at803x_suspend(phydev);
+ }
+ 
+ static int ipq5018_cable_test_start(struct phy_device *phydev)
+-- 
+2.53.1
+
