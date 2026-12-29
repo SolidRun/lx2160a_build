@@ -1,0 +1,93 @@
+From 6781abaffdb3a806e5746884c68485fba51a1e1f Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Fri, 25 Dec 2026 17:36:27 +0100
+Subject: [PATCH] printk: nbcon: Do not write the device context while the
+ console is owned
+
+uart_port_lock() calls nbcon_device_try_acquire() in a loop until it owns
+the console. Whether an attempt can succeed depends only on the ownership
+state, and the context in con->nbcon_device_ctxt is used only when it
+can. Yet each attempt starts by clearing that context, so a CPU waiting
+for an owned console keeps storing to shared memory for nothing.
+
+On arm64 the context shares a cache line with con->nbcon_state (offsets
+176 and 160 of struct console), so these stores hit the line that the
+owner needs for its atomic updates of the ownership state.
+
+On v7.4-rc7 this made console output crawl and ended in hard lockups on
+LX2160A (16x Cortex-A72, no LSE atomics, PL011 at 921600 baud) booted
+with keep_bootcon. In that setup printk callers emit records with
+write_atomic() without taking the port lock, while systemd opens and
+closes the console tty and spins in uart_port_lock().
+
+Instrumenting pl011_console_write_atomic() showed a write of 184
+characters taking 973 ms, of which all 186 waits for the UART added up
+to 2 ms. The write completed 1 us after the waiting CPU left the loop
+to print a debug message. The remaining work in that function is
+nbcon_enter_unsafe() and nbcon_exit_unsafe(), so the time is assumed to
+be lost in their retry loops around nbcon_state_try_cmpxchg(). Without
+LSE atomics that compare-and-exchange is an LL/SC sequence, which fails
+whenever another CPU writes to the cache line in between.
+
+Read the ownership state first and write the context only when the
+acquire can succeed. Return early when the console is owned or
+requested, which are the cases in which nbcon_context_try_acquire()
+fails for a context of NBCON_PRIO_NORMAL, so the outcome of an attempt
+does not change.
+
+With this change alone the slow writes were gone, with the loop in
+uart_port_lock() unchanged.
+
+Commit 41d49668ac99 ("serial: core: Don't spin for nbcon ownership with
+the port lock held") fixes a different problem in the same loop, the
+endless spin during a panic on another CPU, by dropping the port lock
+between attempts. It still writes the context on every attempt, but at a
+lower rate, and with it alone the slow writes did not show either.
+
+The analysis and this change were made with the help of an AI coding
+assistant.
+
+Fixes: adf6f37d142e ("nbcon: Add API to acquire context for non-printing operations")
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+
+---
+RFC because the problem no longer reproduces since commit 41d49668ac99
+landed: 12 of 12 boots were clean with that commit and without this
+patch, on a kernel with lockdep enabled, compared to 3 of 3 boots with
+slow writes before. The attempts still write next to the ownership
+state, and I expect the margin to be smaller without lock debugging,
+which I have not tested.
+
+Based on v7.4, which does not contain commit 41d49668ac99 yet; the
+patch applies unchanged on top of it.
+---
+ kernel/printk/nbcon.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/kernel/printk/nbcon.c b/kernel/printk/nbcon.c
+index 5f8afaca8866..4e35f125aee5 100644
+--- a/kernel/printk/nbcon.c
++++ b/kernel/printk/nbcon.c
+@@ -1882,9 +1882,19 @@ void nbcon_free(struct console *con)
+ bool nbcon_device_try_acquire(struct console *con)
+ {
+ 	struct nbcon_context *ctxt = &ACCESS_PRIVATE(con, nbcon_device_ctxt);
++	struct nbcon_state cur;
+ 
+ 	cant_migrate();
+ 
++	/*
++	 * Callers retry in a loop. Do not write to the cache line of the
++	 * ownership state while the console is owned, that can starve the
++	 * atomic state updates of the owner.
++	 */
++	nbcon_state_read(con, &cur);
++	if (cur.prio != NBCON_PRIO_NONE || cur.req_prio != NBCON_PRIO_NONE)
++		return false;
++
+ 	memset(ctxt, 0, sizeof(*ctxt));
+ 	ctxt->console	= con;
+ 	/* Keep in sync with nbcon_braille_try_acquire(). */
+-- 
+2.53.1
+
