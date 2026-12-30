@@ -728,7 +728,7 @@ EOF
 		cd "${ROOTDIR}/build/mdio-proxy-module"
 
 		make -C "${ROOTDIR}/build/linux" CROSS_COMPILE="$CROSS_COMPILE" ARCH=arm64 $KERNEL_MAKEARGS M="$PWD" modules
-		install -v -m644 -D mdio-proxy.ko "${ROOTDIR}/images/tmp/linux/lib/modules/${KRELEASE}/kernel/extra/mdio-proxy.ko"
+		make -C "${ROOTDIR}/build/linux" CROSS_COMPILE="$CROSS_COMPILE" ARCH=arm64 $KERNEL_MAKEARGS M="$PWD" INSTALL_MOD_PATH=$ROOTDIR/images/tmp/linux/ INSTALL_MOD_STRIP=1 INSTALL_MOD_DIR=kernel/extra modules_install
 	fi
 
 	# Build retimer kernel module
@@ -736,7 +736,7 @@ EOF
 		cd "${ROOTDIR}/build/phy-ti-ds250dfx10-module"
 
 		make -C "${ROOTDIR}/build/linux" CROSS_COMPILE="$CROSS_COMPILE" ARCH=arm64 $KERNEL_MAKEARGS M="$PWD" modules
-		install -v -m644 -D phy-ti-ds250dfx10.ko "${ROOTDIR}/images/tmp/linux/lib/modules/${KRELEASE}/kernel/extra/phy-ti-ds250dfx10.ko"
+		make -C "${ROOTDIR}/build/linux" CROSS_COMPILE="$CROSS_COMPILE" ARCH=arm64 $KERNEL_MAKEARGS M="$PWD" INSTALL_MOD_PATH=$ROOTDIR/images/tmp/linux/ INSTALL_MOD_STRIP=1 INSTALL_MOD_DIR=kernel/extra modules_install
 	fi
 
 	# Build sfp simulator kernel modules and device-tree overlays
@@ -744,7 +744,7 @@ EOF
 		cd "${ROOTDIR}/build/sfp-sim-module"
 
 		make -C "${ROOTDIR}/build/linux" CROSS_COMPILE="$CROSS_COMPILE" ARCH=arm64 $KERNEL_MAKEARGS M="$PWD" modules
-		install -v -m644 -D -t "${ROOTDIR}/images/tmp/linux/lib/modules/${KRELEASE}/kernel/extra" i2c-sim.ko sfp-sim.ko sfp-sim-overlay.ko
+		make -C "${ROOTDIR}/build/linux" CROSS_COMPILE="$CROSS_COMPILE" ARCH=arm64 $KERNEL_MAKEARGS M="$PWD" INSTALL_MOD_PATH=$ROOTDIR/images/tmp/linux/ INSTALL_MOD_STRIP=1 INSTALL_MOD_DIR=kernel/extra modules_install
 		install -v -m644 -D -t "${ROOTDIR}/images/tmp/linux/lib/firmware/sfp-sim" overlays/*.dtbo
 	fi
 
