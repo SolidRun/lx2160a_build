@@ -355,7 +355,13 @@ for i in $QORIQ_COMPONENTS; do
 				echo "Caching $URL head $CHECKOUT in $CACHE_REPO"
 				mkdir -p "$GIT_CACHE_DIR"
 				rm -rf "$CACHE_REPO.tmp"
-				git clone --bare --single-branch $SHALLOW_FLAG $URL -b $CHECKOUT "$CACHE_REPO.tmp"
+				if [ -n "$SHALLOW_FLAG" ] && [ -n "$COMMIT" ]; then
+					# fetch only the pinned commit
+					git init -q --bare -b $CHECKOUT "$CACHE_REPO.tmp"
+					git -C "$CACHE_REPO.tmp" fetch --depth 1 $URL "$COMMIT:refs/heads/$CHECKOUT"
+				else
+					git clone --bare --single-branch $SHALLOW_FLAG $URL -b $CHECKOUT "$CACHE_REPO.tmp"
+				fi
 				if [ -n "$COMMIT" ] && ! git -C "$CACHE_REPO.tmp" cat-file -e "$COMMIT^{commit}"; then
 					echo "Commit $COMMIT of $i not found in $URL head $CHECKOUT"
 					exit 1
@@ -370,7 +376,14 @@ for i in $QORIQ_COMPONENTS; do
 			CLONE_URL="file://$CACHE_REPO"
 		fi
 		echo "Cloning $CLONE_URL head $CHECKOUT"
-		git clone $SHALLOW_FLAG $CLONE_URL -b $CHECKOUT $i
+		if [ -n "$SHALLOW_FLAG" ] && [ -n "$COMMIT" ] && [ -z "$GIT_CACHE_DIR" ]; then
+			# fetch only the pinned commit
+			git init -q -b $CHECKOUT $i
+			git -C $i remote add origin $URL
+			git -C $i fetch --depth 1 --update-head-ok origin "$COMMIT:refs/heads/$CHECKOUT"
+		else
+			git clone $SHALLOW_FLAG $CLONE_URL -b $CHECKOUT $i
+		fi
 		cd $i
 		git remote set-url origin $URL
 		if [ -n "$COMMIT" ]; then
