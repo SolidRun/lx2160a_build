@@ -1,0 +1,12 @@
+# LX2160A Clearfog ITX Rules
+ATTR{[soc/soc0]machine}=="SolidRun LX2160A Clearfog CX", GOTO="lx2160a_clearfog_itx_start"
+ATTR{[soc/soc0]machine}=="SolidRun LX2160A Honeycomb", GOTO="lx2160a_clearfog_itx_start"
+GOTO="lx2160a_clearfog_itx_end"
+
+# RJ45 Connector LED Configuration:
+# Linux sets netdev trigger automatically from device-tree, but not the actual netdev source device (netdev name) and function.
+# Configure the led for showing link-status and activity, match the netdev name based on dpmac node.
+# The led is found below its ethernet phy, address 1 on mdio bus 8b96000.
+LABEL="lx2160a_clearfog_itx_start"
+SUBSYSTEM=="net", ACTION=="add|move", ENV{OF_FULLNAME}=="/soc/fsl-mc@80c000000/dpmacs/ethernet@11", ATTR{[mdio_bus/0x0000000008b96000:01]leds/*/device_name}="$name", ATTR{[mdio_bus/0x0000000008b96000:01]leds/*/link}="1", ATTR{[mdio_bus/0x0000000008b96000:01]leds/*/rx}="1", ATTR{[mdio_bus/0x0000000008b96000:01]leds/*/tx}="1"
+LABEL="lx2160a_clearfog_itx_end"

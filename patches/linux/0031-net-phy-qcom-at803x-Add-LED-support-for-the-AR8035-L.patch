@@ -1,0 +1,271 @@
+From c8a026a923072b8155c3fead384c62a1594649ae Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Wed, 30 Dec 2026 13:03:16 +0100
+Subject: [PATCH] net: phy: qcom: at803x: Add LED support for the AR8035
+ LED_ACT pin
+
+The AR8035 samples the LED_ACT pin at reset as bit 2 of the PHY address.
+A pull-down makes the pin active-high, a pull-up makes it active-low.
+The PHY has no register to change this polarity.
+
+On the SolidRun LX2160A Clearfog CX the pin is pulled down and the LED
+is connected between 3.3V and the pin. The LED is lit while the link is
+down.
+
+Register 0x19 controls the pin. The bits were found by testing on that
+board:
+
+  bit 12: the PHY controls the pin, otherwise the pin is inactive
+  bit 1:  the forced state is steady, otherwise blinking
+  bit 0:  force the pin active, overriding bit 12
+
+Level measured at the LED_ACT pin:
+
+  value   link down  link up
+  0x3000  low        high
+  0x3001  toggling   toggling
+  0x3002  low        high
+  0x3003  high       high
+  0x2000  low        low
+  0x2001  toggling   toggling
+  0x2002  low        low
+  0x2003  high       high
+
+The value after power-on is 0x3000. The levels of the LED_1000 and
+LED_10_100 pins stayed the same with 0x3003 and 0x2000.
+
+Register 0x18 sets the time the pin is active in bits 14:12 and the time
+it is inactive in bits 10:8, for the forced blink and for the blink on
+activity. Times measured with an oscilloscope at a resolution of 2 ms:
+
+  value  active  inactive
+  0      6 ms    14 ms
+  1      12 ms   36 ms
+  2      22 ms   78 ms
+  3      44 ms   162 ms
+  4      86 ms   328 ms
+  5      170 ms  664 ms
+  6      44 ms   162 ms
+  7      44 ms   162 ms
+
+Add LED support for the LED_ACT pin as LED index 0:
+
+- led_brightness_set forces the pin active or inactive.
+- led_blink_set forces the pin to blink and selects the closest times
+  for the requested delays.
+- led_hw_is_supported, led_hw_control_set and led_hw_control_get let the
+  PHY control the pin. The pin is then active on link and blinks on
+  activity. This matches the netdev trigger rules link, rx and tx
+  together. The blink times are reset to the default.
+- led_polarity_set compares the LED polarity from device tree with the
+  pin polarity from bit 2 of the PHY address. Where they differ the
+  driver inverts the LED in software. Without a polarity property the
+  LED is assumed to match the strap.
+
+Hardware control is refused for an inverted LED, and the netdev trigger
+controls it in software.
+
+Until the first change of brightness or trigger the PHY controls the
+pin.
+
+Tested on the SolidRun LX2160A Clearfog CX.
+
+The analysis and this change were made with the help of an AI coding
+assistant.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ drivers/net/phy/qcom/at803x.c | 151 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 151 insertions(+)
+
+diff --git a/drivers/net/phy/qcom/at803x.c b/drivers/net/phy/qcom/at803x.c
+index 217c42669f1f..063fe113ccd8 100644
+--- a/drivers/net/phy/qcom/at803x.c
++++ b/drivers/net/phy/qcom/at803x.c
+@@ -22,11 +22,24 @@
+ #include <linux/clk.h>
+ #include <linux/reset.h>
+ #include <linux/phy_port.h>
++#include <linux/util_macros.h>
+ #include <dt-bindings/net/qca-ar803x.h>
+ 
+ #include "qcom.h"
+ 
+ #define AT803X_LED_CONTROL			0x18
++#define AT8035_LED_ON_TIME			GENMASK(14, 12)
++#define AT8035_LED_ON_TIME_DEFAULT		3
++#define AT8035_LED_OFF_TIME			GENMASK(10, 8)
++#define AT8035_LED_OFF_TIME_DEFAULT		2
++
++#define AT8035_LED_OVERRIDE			0x19
++#define AT8035_LED_ACT_PHY_CTRL			BIT(12)
++#define AT8035_LED_ACT_FORCE_STEADY		BIT(1)
++#define AT8035_LED_ACT_FORCE			BIT(0)
++#define AT8035_LED_ACT_RULES			(BIT(TRIGGER_NETDEV_LINK) | \
++						 BIT(TRIGGER_NETDEV_RX) | \
++						 BIT(TRIGGER_NETDEV_TX))
+ 
+ #define AT803X_REG_CHIP_CONFIG			0x1f
+ #define AT803X_BT_BX_REG_SEL			0x8000
+@@ -163,6 +176,7 @@ struct at803x_priv {
+ 	u8 smarteee_lpi_tw_100m;
+ 	bool is_fiber;
+ 	bool is_1000basex;
++	bool led_act_inverted;
+ 	struct regulator_dev *vddio_rdev;
+ 	struct regulator_dev *vddh_rdev;
+ };
+@@ -1161,6 +1175,137 @@ static int ipq5018_probe(struct phy_device *phydev)
+ 	return 0;
+ }
+ 
++static int at8035_led_polarity_set(struct phy_device *phydev, int index,
++				   unsigned long modes)
++{
++	struct at803x_priv *priv = phydev->priv;
++	bool active_low;
++
++	if (index)
++		return -EINVAL;
++
++	if (modes == BIT(PHY_LED_ACTIVE_LOW))
++		active_low = true;
++	else if (modes == BIT(PHY_LED_ACTIVE_HIGH))
++		active_low = false;
++	else
++		return -EINVAL;
++
++	priv->led_act_inverted = active_low != !!(phydev->mdio.addr & BIT(2));
++
++	return 0;
++}
++
++static int at8035_led_brightness_set(struct phy_device *phydev, u8 index,
++				     enum led_brightness value)
++{
++	struct at803x_priv *priv = phydev->priv;
++
++	if (index)
++		return -EINVAL;
++
++	return phy_modify(phydev, AT8035_LED_OVERRIDE,
++			  AT8035_LED_ACT_PHY_CTRL | AT8035_LED_ACT_FORCE_STEADY |
++			  AT8035_LED_ACT_FORCE,
++			  !!value != priv->led_act_inverted ?
++			  AT8035_LED_ACT_FORCE | AT8035_LED_ACT_FORCE_STEADY : 0);
++}
++
++static const u32 at8035_led_on_time_ms[] = { 5, 10, 21, 42, 84, 168 };
++static const u32 at8035_led_off_time_ms[] = { 16, 37, 79, 163, 330, 666 };
++
++static int at8035_led_blink_set(struct phy_device *phydev, u8 index,
++				unsigned long *delay_on,
++				unsigned long *delay_off)
++{
++	struct at803x_priv *priv = phydev->priv;
++	unsigned long *active = priv->led_act_inverted ? delay_off : delay_on;
++	unsigned long *inactive = priv->led_act_inverted ? delay_on : delay_off;
++	int on = AT8035_LED_ON_TIME_DEFAULT, off = AT8035_LED_OFF_TIME_DEFAULT;
++	int ret;
++
++	if (index)
++		return -EINVAL;
++
++	if (*delay_on || *delay_off) {
++		on = find_closest(*active, at8035_led_on_time_ms,
++				  ARRAY_SIZE(at8035_led_on_time_ms));
++		off = find_closest(*inactive, at8035_led_off_time_ms,
++				   ARRAY_SIZE(at8035_led_off_time_ms));
++	}
++
++	ret = phy_modify(phydev, AT803X_LED_CONTROL,
++			 AT8035_LED_ON_TIME | AT8035_LED_OFF_TIME,
++			 FIELD_PREP(AT8035_LED_ON_TIME, on) |
++			 FIELD_PREP(AT8035_LED_OFF_TIME, off));
++	if (ret)
++		return ret;
++
++	*active = at8035_led_on_time_ms[on];
++	*inactive = at8035_led_off_time_ms[off];
++
++	return phy_modify(phydev, AT8035_LED_OVERRIDE,
++			  AT8035_LED_ACT_PHY_CTRL | AT8035_LED_ACT_FORCE_STEADY |
++			  AT8035_LED_ACT_FORCE, AT8035_LED_ACT_FORCE);
++}
++
++static int at8035_led_hw_is_supported(struct phy_device *phydev, u8 index,
++				      unsigned long rules)
++{
++	struct at803x_priv *priv = phydev->priv;
++
++	if (index)
++		return -EINVAL;
++
++	if (priv->led_act_inverted || rules != AT8035_LED_ACT_RULES)
++		return -EOPNOTSUPP;
++
++	return 0;
++}
++
++static int at8035_led_hw_control_set(struct phy_device *phydev, u8 index,
++				     unsigned long rules)
++{
++	int ret;
++
++	ret = at8035_led_hw_is_supported(phydev, index, rules);
++	if (ret)
++		return ret;
++
++	ret = phy_modify(phydev, AT803X_LED_CONTROL,
++			 AT8035_LED_ON_TIME | AT8035_LED_OFF_TIME,
++			 FIELD_PREP(AT8035_LED_ON_TIME,
++				    AT8035_LED_ON_TIME_DEFAULT) |
++			 FIELD_PREP(AT8035_LED_OFF_TIME,
++				    AT8035_LED_OFF_TIME_DEFAULT));
++	if (ret)
++		return ret;
++
++	return phy_modify(phydev, AT8035_LED_OVERRIDE,
++			  AT8035_LED_ACT_PHY_CTRL | AT8035_LED_ACT_FORCE_STEADY |
++			  AT8035_LED_ACT_FORCE, AT8035_LED_ACT_PHY_CTRL);
++}
++
++static int at8035_led_hw_control_get(struct phy_device *phydev, u8 index,
++				     unsigned long *rules)
++{
++	int val;
++
++	if (index)
++		return -EINVAL;
++
++	val = phy_read(phydev, AT8035_LED_OVERRIDE);
++	if (val < 0)
++		return val;
++
++	if (val & AT8035_LED_ACT_FORCE || !(val & AT8035_LED_ACT_PHY_CTRL))
++		*rules = 0;
++	else
++		*rules = AT8035_LED_ACT_RULES;
++
++	return 0;
++}
++
+ static struct phy_driver at803x_driver[] = {
+ {
+ 	/* Qualcomm Atheros AR8035 */
+@@ -1183,6 +1328,12 @@ static struct phy_driver at803x_driver[] = {
+ 	.set_tunable		= at803x_set_tunable,
+ 	.cable_test_start	= at8031_cable_test_start,
+ 	.cable_test_get_status	= at8031_cable_test_get_status,
++	.led_brightness_set	= at8035_led_brightness_set,
++	.led_polarity_set	= at8035_led_polarity_set,
++	.led_blink_set		= at8035_led_blink_set,
++	.led_hw_is_supported	= at8035_led_hw_is_supported,
++	.led_hw_control_set	= at8035_led_hw_control_set,
++	.led_hw_control_get	= at8035_led_hw_control_get,
+ }, {
+ 	/* Qualcomm Atheros AR8030 */
+ 	.phy_id			= ATH8030_PHY_ID,
+-- 
+2.53.1
+

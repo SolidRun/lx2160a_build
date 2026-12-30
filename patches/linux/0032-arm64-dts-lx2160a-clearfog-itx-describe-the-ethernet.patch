@@ -1,0 +1,65 @@
+From 99ed9f340d76fd5c4557b88a656c74fea4a3e1c4 Mon Sep 17 00:00:00 2001
+From: Josua Mayer <josua@solid-run.com>
+Date: Wed, 30 Dec 2026 13:07:59 +0100
+Subject: [PATCH] arm64: dts: lx2160a-clearfog-itx: describe the ethernet phy
+ led
+
+The Honeycomb and Clearfog CX boards have a green LED on the RJ45
+connector. It is driven by the LED_ACT pin of the AR8035 PHY on the CEX7
+module. The LED anode is at 3.3V and the cathode at the PHY pin.
+
+Describe the LED as active-low according to its wiring, with the netdev
+trigger as default.
+
+The connector also has a bi-colour LED between GBE0_LINK1000# and
+GBE0_LINK100#. The module leaves GBE0_LINK100# floating, so this LED is
+not described.
+
+Tested on the SolidRun LX2160A Clearfog CX.
+
+The analysis and this change were made with the help of an AI coding
+assistant.
+
+Signed-off-by: Josua Mayer <josua@solid-run.com>
+---
+ .../dts/freescale/fsl-lx2160a-clearfog-itx.dtsi | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/freescale/fsl-lx2160a-clearfog-itx.dtsi b/arch/arm64/boot/dts/freescale/fsl-lx2160a-clearfog-itx.dtsi
+index 1f946d3a4ec0..0d5b295af3e3 100644
+--- a/arch/arm64/boot/dts/freescale/fsl-lx2160a-clearfog-itx.dtsi
++++ b/arch/arm64/boot/dts/freescale/fsl-lx2160a-clearfog-itx.dtsi
+@@ -6,6 +6,7 @@
+ // Copyright 2019 SolidRun Ltd.
+ 
+ #include <dt-bindings/input/linux-event-codes.h>
++#include <dt-bindings/leds/common.h>
+ 
+ / {
+ 	aliases {
+@@ -119,6 +120,22 @@ &pcs_mdio10 {
+ 	status = "okay";
+ };
+ 
++&rgmii_phy1 {
++	leds {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		/* LED_ACT: anode at 3.3V, cathode at the PHY pin */
++		led@0 {
++			reg = <0>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = LED_FUNCTION_LAN;
++			linux,default-trigger = "netdev";
++			active-low;
++		};
++	};
++};
++
+ &sata0 {
+ 	status = "okay";
+ };
+-- 
+2.53.1
+
