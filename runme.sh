@@ -337,7 +337,7 @@ for i in $QORIQ_COMPONENTS; do
 		;;
 		sfp-sim-module)
 			CHECKOUT=develop
-			COMMIT=2b987e9639837e8391763ce211858ac822092cec
+			COMMIT=1c19d28b9a7494cf8cc4193f867632a6614f1184
 			URL=https://github.com/SolidRun/sfp-sim-module.git
 		;;
 		mc-utils|qoriq-mc-binary)
