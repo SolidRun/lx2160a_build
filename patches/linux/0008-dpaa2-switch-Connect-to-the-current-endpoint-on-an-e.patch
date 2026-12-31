@@ -1,7 +1,7 @@
-From 5a0f763b9e04090a59b47454b12d0d42c9eb42b2 Mon Sep 17 00:00:00 2001
+From 3b85fc0421d8f62a0def8f4336420b2912d5b51d Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 21 Dec 2026 11:13:45 +0100
-Subject: [PATCH 09/32] dpaa2-switch: Connect to the current endpoint on an
+Subject: [PATCH 08/31] dpaa2-switch: Connect to the current endpoint on an
  endpoint change
 
 The "endpoint changed" IRQ handler toggles between connecting and
@@ -27,17 +27,17 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 4 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-index 8def8b9eedf3..7ea33eb59dac 100644
+index f43422ab4f7e..3b2eaa7e4e2e 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-@@ -1743,7 +1743,6 @@ static irqreturn_t dpaa2_switch_irq0_handler_thread(int irq_num, void *arg)
- 	struct ethsw_core *ethsw = dev_get_drvdata(dev);
+@@ -1744,7 +1744,6 @@ static irqreturn_t dpaa2_switch_irq0_handler_thread(int irq_num, void *arg)
  	struct ethsw_port_priv *port_priv;
+ 	u32 status = 0;
  	int err, if_id;
 -	bool had_mac;
- 	u32 status;
  
  	err = dpsw_get_irq_status(ethsw->mc_io, 0, ethsw->dpsw_handle,
+ 				  DPSW_IRQ_INDEX_IF, &status);
 @@ -1768,14 +1767,14 @@ static irqreturn_t dpaa2_switch_irq0_handler_thread(int irq_num, void *arg)
  		/* We can avoid locking because the "endpoint changed" IRQ
  		 * handler is the only one who changes priv->mac at runtime,

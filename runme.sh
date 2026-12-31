@@ -327,8 +327,9 @@ for i in $QORIQ_COMPONENTS; do
 
 		case "$i" in
 		linux)
-			CHECKOUT=v7.4
-			URL=https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux.git
+			CHECKOUT=main
+			COMMIT=a522a9955927556602df5ed2d8be68cd72531f16
+			URL=https://git.kernel.org/pub/scm/linux/kernel/git/netdev/net.git
 		;;
 		phy-ti-ds250dfx10-module)
 			CHECKOUT=develop

@@ -1,7 +1,7 @@
-From ea1177027274fc4307bdb59ea3ccb7c41d3c8a53 Mon Sep 17 00:00:00 2001
+From 3ad44db0a8a4a58b1662b8d3b6ea41e5c6e47e47 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 21 Dec 2026 11:13:45 +0100
-Subject: [PATCH 08/32] dpaa2-eth: Connect to the current endpoint on an
+Subject: [PATCH 07/31] dpaa2-eth: Connect to the current endpoint on an
  endpoint change
 
 The "endpoint changed" IRQ handler toggles between connecting and
@@ -27,10 +27,10 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 4 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-index 461c6388cfa0..056e54383cee 100644
+index e2ecf3d22774..0335e93f75aa 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-@@ -4759,7 +4759,6 @@ static irqreturn_t dpni_irq0_handler_thread(int irq_num, void *arg)
+@@ -4766,7 +4766,6 @@ static irqreturn_t dpni_irq0_handler_thread(int irq_num, void *arg)
  	struct fsl_mc_device *dpni_dev = to_fsl_mc_device(dev);
  	struct net_device *net_dev = dev_get_drvdata(dev);
  	struct dpaa2_eth_priv *priv = netdev_priv(net_dev);
@@ -38,7 +38,7 @@ index 461c6388cfa0..056e54383cee 100644
  	int err;
  
  	err = dpni_get_irq_status(dpni_dev->mc_io, 0, dpni_dev->mc_handle,
-@@ -4779,14 +4778,14 @@ static irqreturn_t dpni_irq0_handler_thread(int irq_num, void *arg)
+@@ -4786,14 +4785,14 @@ static irqreturn_t dpni_irq0_handler_thread(int irq_num, void *arg)
  		/* We can avoid locking because the "endpoint changed" IRQ
  		 * handler is the only one who changes priv->mac at runtime,
  		 * so we are not racing with anyone.

@@ -1,7 +1,7 @@
-From 3294c5f407e8558447099baa87b870d723040600 Mon Sep 17 00:00:00 2001
+From 3fa2fef5e3e7124922dab57f6d21e1c229050bcf Mon Sep 17 00:00:00 2001
 From: Ioana Ciornei <ioana.ciornei@nxp.com>
 Date: Wed, 18 Nov 2026 18:31:34 +0200
-Subject: [PATCH 17/32] phy: lynx: forward the phy_ops to the downstream PHYs
+Subject: [PATCH 16/31] phy: lynx: forward the phy_ops to the downstream PHYs
  of a lane
 
 Now that the lane has the PHYs listed in its "phys" property, make them

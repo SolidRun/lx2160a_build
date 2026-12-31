@@ -1,7 +1,7 @@
-From 02168e07e544b369da563898ae20974187679075 Mon Sep 17 00:00:00 2001
+From 17f4ec1fde17c92fbc64cffc834e395d2d102b96 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 14 Dec 2026 19:52:17 +0100
-Subject: [PATCH 12/32] dpaa2-switch: Disconnect the MACs before unregistering
+Subject: [PATCH 11/31] dpaa2-switch: Disconnect the MACs before unregistering
  the netdevs
 
 phylib creates the "phydev" and "attached_dev" sysfs links when a PHY is
@@ -31,7 +31,7 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 8 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-index 7ea33eb59dac..fbaf873ed014 100644
+index 3b2eaa7e4e2e..7e4dd5b46f59 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 @@ -4001,6 +4001,9 @@ static void dpaa2_switch_remove(struct fsl_mc_device *sw_dev)

@@ -1,7 +1,7 @@
-From 661d64b1d57972aea15c5935fd23b27f1c5f9e6a Mon Sep 17 00:00:00 2001
+From 80e1dcf7b154e55d8a88563cc67305517f5d9b52 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Wed, 30 Dec 2026 13:03:16 +0100
-Subject: [PATCH 31/32] net: phy: qcom: at803x: Add LED support for the AR8035
+Subject: [PATCH 30/31] net: phy: qcom: at803x: Add LED support for the AR8035
  LED_ACT pin
 
 The AR8035 samples the LED_ACT pin at reset as bit 2 of the PHY address.

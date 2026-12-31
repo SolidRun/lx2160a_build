@@ -1,7 +1,7 @@
-From cfd441614b766b72f3b24bb646d50b884dcf5e7b Mon Sep 17 00:00:00 2001
+From 92c9304a5886662e094b5765d0703a8fccd75a90 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Thu, 15 Oct 2026 23:10:16 +0200
-Subject: [PATCH 13/32] net: phy: mscc: don't disable polarity correction in
+Subject: [PATCH 12/31] net: phy: mscc: don't disable polarity correction in
  forced mdi modes
 
 Polarity correction and MDI-X are distinct features. MDI-X swaps pairs

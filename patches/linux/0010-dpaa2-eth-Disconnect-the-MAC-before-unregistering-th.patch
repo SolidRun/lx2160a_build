@@ -1,7 +1,7 @@
-From 0cc817f292e1ac216146be95cb8123fb4028aead Mon Sep 17 00:00:00 2001
+From 094b979fe15b24269a27db1e981f96b23b8deea5 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 14 Dec 2026 19:52:17 +0100
-Subject: [PATCH 11/32] dpaa2-eth: Disconnect the MAC before unregistering the
+Subject: [PATCH 10/31] dpaa2-eth: Disconnect the MAC before unregistering the
  netdev
 
 Commit 9ccc6e0c8959 ("dpaa2-eth: unregister the netdev before
@@ -30,10 +30,10 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 6 insertions(+), 6 deletions(-)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-index 5da0137b7d4a..fea5c81fda24 100644
+index 6179de8a8620..9eec664f0da3 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-@@ -5124,18 +5124,18 @@ static void dpaa2_eth_remove(struct fsl_mc_device *ls_dev)
+@@ -5131,18 +5131,18 @@ static void dpaa2_eth_remove(struct fsl_mc_device *ls_dev)
  	dpaa2_dbg_remove(priv);
  #endif
  
