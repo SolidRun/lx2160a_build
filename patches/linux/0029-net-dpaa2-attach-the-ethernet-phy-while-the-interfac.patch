@@ -1,7 +1,7 @@
-From d5855a10eca8a702a92cb6e7b29cfa8d1aa23c18 Mon Sep 17 00:00:00 2001
+From 22c982e37cab0995d2c4ee349e6c08b81f90c007 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 29 Dec 2026 19:32:49 +0100
-Subject: [PATCH 30/32] net: dpaa2: attach the ethernet phy while the interface
+Subject: [PATCH 29/31] net: dpaa2: attach the ethernet phy while the interface
  is up
 
 The ethernet PHY should be powered down while the netdev is down.
@@ -47,10 +47,10 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  4 files changed, 48 insertions(+), 20 deletions(-)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-index fea5c81fda24..ff5a4137e662 100644
+index 9eec664f0da3..079763b37581 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-@@ -2210,8 +2210,13 @@ static int dpaa2_eth_open(struct net_device *net_dev)
+@@ -2216,8 +2216,13 @@ static int dpaa2_eth_open(struct net_device *net_dev)
  	}
  
  	if (dpaa2_eth_is_type_phy(priv)) {
@@ -65,7 +65,7 @@ index fea5c81fda24..ff5a4137e662 100644
  	}
  
  	mutex_unlock(&priv->mac_lock);
-@@ -4706,13 +4711,21 @@ static int dpaa2_eth_connect_mac(struct dpaa2_eth_priv *priv)
+@@ -4713,13 +4718,21 @@ static int dpaa2_eth_connect_mac(struct dpaa2_eth_priv *priv)
  	mutex_unlock(&priv->mac_lock);
  
  	if (dpaa2_mac_is_type_phy(mac) && netif_running(priv->net_dev)) {
@@ -172,7 +172,7 @@ index 98c725f609e9..073f8e88d890 100644
  void dpaa2_mac_stop(struct dpaa2_mac *mac);
  
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-index 364f835ad3f2..4357c0ed2762 100644
+index 8f3b253405c5..4a35c06ea458 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 @@ -883,8 +883,16 @@ static int dpaa2_switch_port_open(struct net_device *netdev)

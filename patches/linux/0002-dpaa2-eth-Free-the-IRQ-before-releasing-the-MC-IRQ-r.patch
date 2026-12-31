@@ -1,7 +1,7 @@
-From 0bd1909b0a298be56a7ba531d5e72128a31606a1 Mon Sep 17 00:00:00 2001
+From c2e6e05bfbaaf8d10ae4305384cd5d6f91ea106d Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 8 Dec 2026 14:13:21 +0000
-Subject: [PATCH 03/32] dpaa2-eth: Free the IRQ before releasing the MC IRQ
+Subject: [PATCH 02/31] dpaa2-eth: Free the IRQ before releasing the MC IRQ
  resources
 
 The IRQ was requested with devm_request_threaded_irq().
@@ -23,10 +23,10 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 16 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-index bb3c55d84d89..573d87a21322 100644
+index 7c18de041e90..bd8ebcd90163 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-eth.c
-@@ -4819,6 +4819,20 @@ static int dpaa2_eth_setup_irqs(struct fsl_mc_device *ls_dev)
+@@ -4826,6 +4826,20 @@ static int dpaa2_eth_setup_irqs(struct fsl_mc_device *ls_dev)
  	return err;
  }
  
@@ -47,7 +47,7 @@ index bb3c55d84d89..573d87a21322 100644
  static void dpaa2_eth_add_ch_napi(struct dpaa2_eth_priv *priv)
  {
  	int i;
-@@ -5039,7 +5053,7 @@ static int dpaa2_eth_probe(struct fsl_mc_device *dpni_dev)
+@@ -5046,7 +5060,7 @@ static int dpaa2_eth_probe(struct fsl_mc_device *dpni_dev)
  	if (priv->do_link_poll)
  		kthread_stop(priv->poll_thread);
  	else
@@ -56,7 +56,7 @@ index bb3c55d84d89..573d87a21322 100644
  err_poll_thread:
  	dpaa2_eth_disconnect_mac(priv);
  err_connect_mac:
-@@ -5099,7 +5113,7 @@ static void dpaa2_eth_remove(struct fsl_mc_device *ls_dev)
+@@ -5106,7 +5120,7 @@ static void dpaa2_eth_remove(struct fsl_mc_device *ls_dev)
  	if (priv->do_link_poll)
  		kthread_stop(priv->poll_thread);
  	else

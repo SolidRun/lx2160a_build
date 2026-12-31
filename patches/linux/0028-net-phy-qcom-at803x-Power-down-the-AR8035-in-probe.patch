@@ -1,7 +1,7 @@
-From cb7bc397a35153c554b40ff4a2c2e070974567d7 Mon Sep 17 00:00:00 2001
+From c017cfd66b94a942dcba27b62edd506d5552a729 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 29 Dec 2026 20:31:14 +0100
-Subject: [PATCH 29/32] net: phy: qcom: at803x: Power down the AR8035 in probe
+Subject: [PATCH 28/31] net: phy: qcom: at803x: Power down the AR8035 in probe
 
 MAC drivers commonly attach the PHY in ndo_open and detach it in
 ndo_stop. On attach phylib resumes the PHY, and on phy_stop() and detach

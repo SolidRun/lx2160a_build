@@ -1,7 +1,7 @@
-From eb47dd4b6ccb2ae9618c8d5a7fba3d7253906bb7 Mon Sep 17 00:00:00 2001
+From 9009793383c65e252a1fd642702ed2cc1532dd94 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Sat, 19 Dec 2026 13:26:52 +0100
-Subject: [PATCH 23/32] net/fsl: xgmac_mdio: Program the MDIO hold time with
+Subject: [PATCH 22/31] net/fsl: xgmac_mdio: Program the MDIO hold time with
  the MDC frequency
 
 The MDIO hold time is 2 * HOLD + 1 cycles of the input clock, and one
@@ -35,10 +35,10 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 14 insertions(+)
 
 diff --git a/drivers/net/ethernet/freescale/xgmac_mdio.c b/drivers/net/ethernet/freescale/xgmac_mdio.c
-index c7df63305068..8c373adde848 100644
+index 7096856d96c9..0f3f4156e9ec 100644
 --- a/drivers/net/ethernet/freescale/xgmac_mdio.c
 +++ b/drivers/net/ethernet/freescale/xgmac_mdio.c
-@@ -40,6 +40,8 @@ struct tgec_mdio_controller {
+@@ -37,6 +37,8 @@ struct tgec_mdio_controller {
  #define MDIO_STAT_CLKDIV(x)	(((x) & 0x1ff) << 7)
  #define MDIO_STAT_BSY		BIT(0)
  #define MDIO_STAT_RD_ER		BIT(1)
@@ -47,7 +47,7 @@ index c7df63305068..8c373adde848 100644
  #define MDIO_STAT_PRE_DIS	BIT(5)
  #define MDIO_CTL_DEV_ADDR(x) 	(x & 0x1f)
  #define MDIO_CTL_PORT_ADDR(x)	((x & 0x1f) << 5)
-@@ -349,6 +351,18 @@ static int xgmac_mdio_set_mdc_freq(struct mii_bus *bus)
+@@ -346,6 +348,18 @@ static int xgmac_mdio_set_mdc_freq(struct mii_bus *bus)
  	mdio_stat = xgmac_read32(&regs->mdio_stat, priv->is_little_endian);
  	mdio_stat &= ~MDIO_STAT_CLKDIV(0x1ff);
  	mdio_stat |= MDIO_STAT_CLKDIV(div);

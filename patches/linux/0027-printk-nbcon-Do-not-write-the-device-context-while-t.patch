@@ -1,7 +1,7 @@
-From a53b96b9fccbd37e07e02d377b2af975123e793c Mon Sep 17 00:00:00 2001
+From 7abc216dbe6997780353b7694e4a205f44d0a9e1 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Fri, 25 Dec 2026 17:36:27 +0100
-Subject: [PATCH 28/32] printk: nbcon: Do not write the device context while
+Subject: [PATCH 27/31] printk: nbcon: Do not write the device context while
  the console is owned
 
 uart_port_lock() calls nbcon_device_try_acquire() in a loop until it owns

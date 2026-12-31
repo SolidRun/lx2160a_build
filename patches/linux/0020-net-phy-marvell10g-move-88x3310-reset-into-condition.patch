@@ -1,7 +1,7 @@
-From 7bd90a856b4b4330b91e95dbdf53ecbe6564f82c Mon Sep 17 00:00:00 2001
+From 38529bd5e41c18d1b7dcbc4697846aea7d97b353 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 15 Dec 2026 14:19:13 +0100
-Subject: [PATCH 21/32] net: phy: marvell10g: move 88x3310 reset into
+Subject: [PATCH 20/31] net: phy: marvell10g: move 88x3310 reset into
  conditional block
 
 mv3310_power_up() returns early for every phy that does not need the

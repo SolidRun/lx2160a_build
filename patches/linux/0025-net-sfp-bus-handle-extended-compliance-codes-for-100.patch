@@ -1,7 +1,7 @@
-From 15d36ce2d37f098f75292134edddc567b6410ad0 Mon Sep 17 00:00:00 2001
+From d7ff539c062184c5e374678279a8d8c4c9091615 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 24 Aug 2026 16:44:21 +0200
-Subject: [PATCH 26/32] net: sfp-bus: handle extended compliance codes for
+Subject: [PATCH 25/31] net: sfp-bus: handle extended compliance codes for
  100/25G acc cables
 
 Handle extended compliance codes 0x08 and 0x19 in sfp_parse_support, to

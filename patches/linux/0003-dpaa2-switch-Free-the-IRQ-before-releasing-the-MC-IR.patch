@@ -1,7 +1,7 @@
-From 14eb8d3d4f332f712c9592d9b390f2dd98dd0204 Mon Sep 17 00:00:00 2001
+From a777aeccb1f2bf74876689d187f29a831b7c709d Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 8 Dec 2026 14:13:21 +0000
-Subject: [PATCH 04/32] dpaa2-switch: Free the IRQ before releasing the MC IRQ
+Subject: [PATCH 03/31] dpaa2-switch: Free the IRQ before releasing the MC IRQ
  resources
 
 The IRQ was requested with devm_request_threaded_irq().
@@ -19,7 +19,7 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 2 insertions(+)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-index 0d80706ac41f..e82f20a7958a 100644
+index d853664b1061..5a16f90cdae7 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 @@ -1830,6 +1830,7 @@ static void dpaa2_switch_teardown_irqs(struct fsl_mc_device *sw_dev)

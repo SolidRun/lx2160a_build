@@ -1,7 +1,7 @@
-From 020c12c4727b6ef244afa21a7e77bbf6197bb175 Mon Sep 17 00:00:00 2001
+From 2d9c7116a63f8bd7a095e2366af39923ae40e344 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 29 Dec 2026 17:41:03 +0100
-Subject: [PATCH 27/32] phy: lynx: get the PHYs of a lane when the lane is
+Subject: [PATCH 26/31] phy: lynx: get the PHYs of a lane when the lane is
  initialized
 
 Since commit 9b98db3e56de ("phy: lynx: get the PHYs listed in the lane
