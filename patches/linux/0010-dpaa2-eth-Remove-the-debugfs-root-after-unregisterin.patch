@@ -1,7 +1,7 @@
-From 159614a5e2e3fc4c76e18601728451b0144be9d6 Mon Sep 17 00:00:00 2001
+From 37e117651b7d16f9684da66373a819a3d4e1ac1b Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 21 Dec 2026 11:43:08 +0100
-Subject: [PATCH 21/23] dpaa2-eth: Remove the debugfs root after unregistering
+Subject: [PATCH 10/32] dpaa2-eth: Remove the debugfs root after unregistering
  the driver
 
 dpaa2_eth_driver_exit() removes the debugfs root directory before it

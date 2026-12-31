@@ -1,7 +1,7 @@
-From 6d532f9301e2410f9d354bbe238bd95975a0c987 Mon Sep 17 00:00:00 2001
+From 6b30ae84d79dcec78c7ff5bfb991eb87cf1ff0bc Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 15 Dec 2026 14:14:26 +0100
-Subject: [PATCH 15/17] net: phy: marvell10g: handle error return when powering
+Subject: [PATCH 20/32] net: phy: marvell10g: handle error return when powering
  up 88x3310
 
 mv3310_power_up() clears the power down bit, and on 88X3310 with

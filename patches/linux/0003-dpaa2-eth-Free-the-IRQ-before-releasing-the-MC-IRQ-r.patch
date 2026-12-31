@@ -1,7 +1,7 @@
-From 99c285cb25a1a9d195cdfe88ada952939cea4721 Mon Sep 17 00:00:00 2001
+From 0bd1909b0a298be56a7ba531d5e72128a31606a1 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 8 Dec 2026 14:13:21 +0000
-Subject: [PATCH 03/23] dpaa2-eth: Free the IRQ before releasing the MC IRQ
+Subject: [PATCH 03/32] dpaa2-eth: Free the IRQ before releasing the MC IRQ
  resources
 
 The IRQ was requested with devm_request_threaded_irq().

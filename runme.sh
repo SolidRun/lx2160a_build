@@ -327,7 +327,7 @@ for i in $QORIQ_COMPONENTS; do
 
 		case "$i" in
 		linux)
-			CHECKOUT=v7.4-rc7
+			CHECKOUT=v7.4
 			URL=https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux.git
 		;;
 		phy-ti-ds250dfx10-module)

@@ -1,7 +1,7 @@
-From 97b2706d8c564e517736b92178bd71c079fa731a Mon Sep 17 00:00:00 2001
+From 5689dde94b3cad2874639781777827b9613e8a10 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 8 Dec 2026 14:29:39 +0000
-Subject: [PATCH 06/23] dpaa2-switch: Stop the MAC before disconnecting it at
+Subject: [PATCH 06/32] dpaa2-switch: Stop the MAC before disconnecting it at
  runtime
 
 The "endpoint changed" IRQ handler connects and disconnects the MAC
@@ -40,7 +40,7 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 24 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-index 8e76e59a54db..465b32f43f2b 100644
+index e82f20a7958a..386ecc687dd7 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 @@ -882,8 +882,10 @@ static int dpaa2_switch_port_open(struct net_device *netdev)

@@ -1,7 +1,8 @@
-From abc78ab0fd3062a0ae2051ec87ea6e6f40285d59 Mon Sep 17 00:00:00 2001
+From d5855a10eca8a702a92cb6e7b29cfa8d1aa23c18 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 29 Dec 2026 19:32:49 +0100
-Subject: [PATCH] net: dpaa2: attach the ethernet phy while the interface is up
+Subject: [PATCH 30/32] net: dpaa2: attach the ethernet phy while the interface
+ is up
 
 The ethernet PHY should be powered down while the netdev is down.
 
@@ -171,7 +172,7 @@ index 98c725f609e9..073f8e88d890 100644
  void dpaa2_mac_stop(struct dpaa2_mac *mac);
  
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-index aa0cf43da29a..563aa8b494b4 100644
+index 364f835ad3f2..4357c0ed2762 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 @@ -883,8 +883,16 @@ static int dpaa2_switch_port_open(struct net_device *netdev)

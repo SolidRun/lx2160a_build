@@ -1,7 +1,7 @@
-From 4dec33e5c9d96872d6a108c761d8b9ab949814d0 Mon Sep 17 00:00:00 2001
+From 50a23e9f09eba81c64001bf731852f03f9b91df4 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 14 Dec 2026 12:16:11 +0000
-Subject: [PATCH 11/12] arm64: dts: lx2162a-clearfog: add description for
+Subject: [PATCH 18/32] arm64: dts: lx2162a-clearfog: add description for
  retimer
 
 LX2162A Clearfog has a retimer on 2x SFP+ connectors.
@@ -47,5 +47,5 @@ index 63f161610caa..823f44495a47 100644
  	status = "okay";
  };
 -- 
-2.47.3
+2.53.1
 

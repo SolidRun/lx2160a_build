@@ -1,7 +1,7 @@
-From e2f88001c8559c447ead7018274fce68b303842f Mon Sep 17 00:00:00 2001
+From 5a0f763b9e04090a59b47454b12d0d42c9eb42b2 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 21 Dec 2026 11:13:45 +0100
-Subject: [PATCH 20/23] dpaa2-switch: Connect to the current endpoint on an
+Subject: [PATCH 09/32] dpaa2-switch: Connect to the current endpoint on an
  endpoint change
 
 The "endpoint changed" IRQ handler toggles between connecting and
@@ -27,7 +27,7 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 4 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-index d1ff9779c4e4..a520e2ca00ce 100644
+index 8def8b9eedf3..7ea33eb59dac 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 @@ -1743,7 +1743,6 @@ static irqreturn_t dpaa2_switch_irq0_handler_thread(int irq_num, void *arg)

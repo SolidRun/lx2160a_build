@@ -1,7 +1,7 @@
-From 0fa989f226dcbfdae2f10fbbe13d02a355e67799 Mon Sep 17 00:00:00 2001
+From eb47dd4b6ccb2ae9618c8d5a7fba3d7253906bb7 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Sat, 19 Dec 2026 13:26:52 +0100
-Subject: [PATCH 18/18] net/fsl: xgmac_mdio: Program the MDIO hold time with
+Subject: [PATCH 23/32] net/fsl: xgmac_mdio: Program the MDIO hold time with
  the MDC frequency
 
 The MDIO hold time is 2 * HOLD + 1 cycles of the input clock, and one

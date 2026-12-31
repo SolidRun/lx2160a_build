@@ -1,7 +1,7 @@
-From 14ecb25487967ad99912f3cdf95578be965863da Mon Sep 17 00:00:00 2001
+From 0cc817f292e1ac216146be95cb8123fb4028aead Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 14 Dec 2026 19:52:17 +0100
-Subject: [PATCH 22/23] dpaa2-eth: Disconnect the MAC before unregistering the
+Subject: [PATCH 11/32] dpaa2-eth: Disconnect the MAC before unregistering the
  netdev
 
 Commit 9ccc6e0c8959 ("dpaa2-eth: unregister the netdev before

@@ -1,7 +1,7 @@
-From 113125fe136de5d5b2e4ab8d5428c2fcd573f3f4 Mon Sep 17 00:00:00 2001
+From e53ba9f03793f36e4a3c3bd66f15dd87b127bbd1 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 21 Dec 2026 10:45:14 +0100
-Subject: [PATCH 13/23] dpaa2-switch: Clear the cached link state when a port
+Subject: [PATCH 07/32] dpaa2-switch: Clear the cached link state when a port
  is stopped
 
 Without a MAC managed by phylink, the carrier and TX queues of a port
@@ -26,7 +26,7 @@ Signed-off-by: Josua Mayer <josua@solid-run.com>
  1 file changed, 1 insertion(+)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-index 465b32f43f2b..658ea3470df3 100644
+index 386ecc687dd7..8def8b9eedf3 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 @@ -906,6 +906,7 @@ static int dpaa2_switch_port_stop(struct net_device *netdev)

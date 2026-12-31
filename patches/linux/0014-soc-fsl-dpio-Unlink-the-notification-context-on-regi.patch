@@ -1,7 +1,7 @@
-From 5cdf538049b03341a7e3ccdc70de7472db07a002 Mon Sep 17 00:00:00 2001
+From d3e175ba870285572d62d73e5a4ae794903b8028 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Sun, 13 Dec 2026 13:03:19 +0000
-Subject: [PATCH 07/12] soc: fsl: dpio: Unlink the notification context on
+Subject: [PATCH 14/32] soc: fsl: dpio: Unlink the notification context on
  registration failure
 
 dpaa2_io_service_register() adds the notification context to the DPIO's
@@ -59,5 +59,5 @@ index 317ca50b0c2b..56969e60d0c0 100644
  EXPORT_SYMBOL_GPL(dpaa2_io_service_register);
  
 -- 
-2.47.3
+2.53.1
 

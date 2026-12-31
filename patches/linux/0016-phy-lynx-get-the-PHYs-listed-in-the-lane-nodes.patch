@@ -1,7 +1,7 @@
-From f3667bf4f4515183bdf6ff258530e6b537c19d13 Mon Sep 17 00:00:00 2001
+From 0c90b79a926e829f4405d0068e95a0120a0f392a Mon Sep 17 00:00:00 2001
 From: Ioana Ciornei <ioana.ciornei@nxp.com>
 Date: Wed, 18 Nov 2026 18:31:33 +0200
-Subject: [PATCH 09/12] phy: lynx: get the PHYs listed in the lane nodes
+Subject: [PATCH 16/32] phy: lynx: get the PHYs listed in the lane nodes
 
 A SerDes lane can be connected to the connector through other PHYs, for
 example a retimer, which the device tree lists in the "phys" property of
@@ -148,5 +148,5 @@ index a60429ba9324..c2ad81a9144b 100644
  	bool init;
  	unsigned int id;
 -- 
-2.47.3
+2.53.1
 

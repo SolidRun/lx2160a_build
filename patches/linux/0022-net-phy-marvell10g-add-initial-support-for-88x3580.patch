@@ -1,7 +1,7 @@
-From b2c90a9783f528bf1261ec799db416a09fe1260a Mon Sep 17 00:00:00 2001
+From e588ddd0e7c81b6a2a9de988dbf848bfecd536da Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Tue, 15 Dec 2026 13:02:54 +0100
-Subject: [PATCH 17/17] net: phy: marvell10g: add initial support for 88x3580
+Subject: [PATCH 22/32] net: phy: marvell10g: add initial support for 88x3580
 
 The Marvell 88X3580 is an 8-port multi-gigabit phy supporting 10Mbps to
 10GBase-T. The family includes the 4-port 88X3540, and the 88E2580 and

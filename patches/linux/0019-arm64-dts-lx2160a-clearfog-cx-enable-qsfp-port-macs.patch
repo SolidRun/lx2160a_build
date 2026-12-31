@@ -1,7 +1,7 @@
-From d74b9ac68239ffedef0a59e910b775460551b6a6 Mon Sep 17 00:00:00 2001
+From 14d7e28aaa208b3aa7c7c7cb2528e50387ccb1c1 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 14 Dec 2026 13:00:56 +0000
-Subject: [PATCH 12/12] arm64: dts: lx2160a-clearfog-cx: enable qsfp port macs
+Subject: [PATCH 19/32] arm64: dts: lx2160a-clearfog-cx: enable qsfp port macs
 
 SolidRun LX2160A Clearfog CX has a QSFP connector, driven by retimers
 since board revision 1.3. Earlier revisions are not supported.
@@ -103,5 +103,5 @@ index 4e47bb389af6..437a7f0dcf64 100644
 +	phy-names = "tx", "rx";
 +};
 -- 
-2.47.3
+2.53.1
 

@@ -1,7 +1,7 @@
-From 54b81baa02c45c05d191eb1394eddfeb08cfea06 Mon Sep 17 00:00:00 2001
+From e9b532a62db0272f2bc22ab8cfab09b472910745 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 24 Aug 2026 16:15:21 +0200
-Subject: [PATCH 24/25] net: sfp: add extended compliance codes for additional
+Subject: [PATCH 25/32] net: sfp: add extended compliance codes for additional
  100g aoc/acc modules
 
 SFF-8024 specifies two sets of extended compliance codes for active

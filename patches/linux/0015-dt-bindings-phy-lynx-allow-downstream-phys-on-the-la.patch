@@ -1,7 +1,7 @@
-From 65c8ecb12ecb87c30632e8fde4afd396ae8c4b61 Mon Sep 17 00:00:00 2001
+From 546d20766024cc6f14122b32cbd73d179c081d4a Mon Sep 17 00:00:00 2001
 From: Ioana Ciornei <ioana.ciornei@nxp.com>
 Date: Wed, 18 Nov 2026 18:31:32 +0200
-Subject: [PATCH 08/12] dt-bindings: phy: lynx: allow downstream phys on the
+Subject: [PATCH 15/32] dt-bindings: phy: lynx: allow downstream phys on the
  lane nodes
 
 A SerDes lane can be connected to the connector through other PHYs. For
@@ -135,5 +135,5 @@ index d73591315d4b..5d2505fe2fcc 100644
 +      };
 +    };
 -- 
-2.47.3
+2.53.1
 

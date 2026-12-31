@@ -1,7 +1,7 @@
-From e0f1a4a1943d4f8cf216bcb8832c17834fb51c11 Mon Sep 17 00:00:00 2001
+From 02168e07e544b369da563898ae20974187679075 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 14 Dec 2026 19:52:17 +0100
-Subject: [PATCH 23/23] dpaa2-switch: Disconnect the MACs before unregistering
+Subject: [PATCH 12/32] dpaa2-switch: Disconnect the MACs before unregistering
  the netdevs
 
 phylib creates the "phydev" and "attached_dev" sysfs links when a PHY is
@@ -27,11 +27,11 @@ registered port before unregistering it, in the same order as remove.
 Fixes: 84cba72956fd ("dpaa2-switch: integrate the MAC endpoint support")
 Signed-off-by: Josua Mayer <josua@solid-run.com>
 ---
- drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c | 9 +++++++--
- 1 file changed, 7 insertions(+), 2 deletions(-)
+ drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
-index a520e2ca00ce..e4f98194037e 100644
+index 7ea33eb59dac..fbaf873ed014 100644
 --- a/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 +++ b/drivers/net/ethernet/freescale/dpaa2/dpaa2-switch.c
 @@ -4001,6 +4001,9 @@ static void dpaa2_switch_remove(struct fsl_mc_device *sw_dev)
@@ -44,20 +44,21 @@ index a520e2ca00ce..e4f98194037e 100644
  	/* Unregister all the netdevs so that they are brought down and the
  	 * shared NAPI instances gets disabled.
  	 */
-@@ -4206,9 +4209,11 @@ static int dpaa2_switch_probe(struct fsl_mc_device *sw_dev)
+@@ -4210,9 +4213,12 @@ static int dpaa2_switch_probe(struct fsl_mc_device *sw_dev)
  	return 0;
  
  err_unregister_ports:
--	for (i--; i >= 0; i--)
--		unregister_netdev(ethsw->ports[i]->netdev);
+-	while (registered_ports)
+-		unregister_netdev(ethsw->ports[--registered_ports]->netdev);
  	dpaa2_switch_teardown_irqs(sw_dev);
-+	for (i--; i >= 0; i--) {
-+		dpaa2_switch_port_disconnect_mac(ethsw->ports[i]);
-+		unregister_netdev(ethsw->ports[i]->netdev);
++	while (registered_ports) {
++		registered_ports--;
++		dpaa2_switch_port_disconnect_mac(ethsw->ports[registered_ports]);
++		unregister_netdev(ethsw->ports[registered_ports]->netdev);
 +	}
  err_stop:
  	dpsw_disable(ethsw->mc_io, 0, ethsw->dpsw_handle);
- 	i = ethsw->sw_attr.num_ifs;
+ 	for (i = 0; i < DPAA2_SWITCH_RX_NUM_FQS; i++)
 -- 
 2.53.1
 

@@ -1,7 +1,7 @@
-From ed409e1dd598ae3732291ca69485c28ad060a67b Mon Sep 17 00:00:00 2001
+From ea1177027274fc4307bdb59ea3ccb7c41d3c8a53 Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Mon, 21 Dec 2026 11:13:45 +0100
-Subject: [PATCH 19/23] dpaa2-eth: Connect to the current endpoint on an
+Subject: [PATCH 08/32] dpaa2-eth: Connect to the current endpoint on an
  endpoint change
 
 The "endpoint changed" IRQ handler toggles between connecting and

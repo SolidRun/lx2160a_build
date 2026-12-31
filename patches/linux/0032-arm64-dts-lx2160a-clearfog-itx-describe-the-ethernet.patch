@@ -1,8 +1,8 @@
-From 99ed9f340d76fd5c4557b88a656c74fea4a3e1c4 Mon Sep 17 00:00:00 2001
+From f78ff30c7b6c43f91689c4ad3cc36820717a882f Mon Sep 17 00:00:00 2001
 From: Josua Mayer <josua@solid-run.com>
 Date: Wed, 30 Dec 2026 13:07:59 +0100
-Subject: [PATCH] arm64: dts: lx2160a-clearfog-itx: describe the ethernet phy
- led
+Subject: [PATCH 32/32] arm64: dts: lx2160a-clearfog-itx: describe the ethernet
+ phy led
 
 The Honeycomb and Clearfog CX boards have a green LED on the RJ45
 connector. It is driven by the LED_ACT pin of the AR8035 PHY on the CEX7
