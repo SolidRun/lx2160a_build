@@ -332,6 +332,7 @@ jobs:
           server: 192.168.15.184
           port: 8001
           timeout: 36000
+          tests_branch: pr-josua
           jobs: |
             [
               {
